@@ -344,15 +344,13 @@ private struct ChartTooltip: View {
 }
 
 /// Shared axis styling: hairline solid grid, recessive labels.
-private struct MinutesAxis: AxisContent {
-    var body: some AxisContent {
-        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-            AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(StatsColors.grid)
-            AxisValueLabel {
-                if let v = value.as(Double.self) { Text(formatMinutes(Int(v))) }
-            }
-            .foregroundStyle(Theme.ink3)
+private func minutesAxis() -> some AxisContent {
+    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(StatsColors.grid)
+        AxisValueLabel {
+            if let v = value.as(Double.self) { Text(formatMinutes(Int(v))) }
         }
+        .foregroundStyle(Theme.ink3)
     }
 }
 
@@ -439,7 +437,7 @@ private struct OverTimeCard: View {
                     .foregroundStyle(Theme.ink3)
                 }
             }
-            .chartYAxis { MinutesAxis() }
+            .chartYAxis { minutesAxis() }
             .frame(height: 220)
         }
     }
@@ -505,7 +503,7 @@ private struct TimeOfDayCard: View {
                     .foregroundStyle(Theme.ink3)
                 }
             }
-            .chartYAxis { MinutesAxis() }
+            .chartYAxis { minutesAxis() }
             .frame(height: 170)
         }
     }
@@ -542,7 +540,7 @@ private struct WeekdayCard: View {
             .chartXAxis {
                 AxisMarks { _ in AxisValueLabel().foregroundStyle(Theme.ink3) }
             }
-            .chartYAxis { MinutesAxis() }
+            .chartYAxis { minutesAxis() }
             .frame(height: 170)
         }
     }
