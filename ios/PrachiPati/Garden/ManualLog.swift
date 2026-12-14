@@ -17,6 +17,7 @@ struct ManualLogSheet: View {
     @State private var discipline: NBEODiscipline?
     @State private var activity: StudyActivity?
     @State private var withered = false
+    @State private var prefilled = false
 
     private var duration: Int { hours * 60 + minutes }
     private var end: Date { start.addingTimeInterval(TimeInterval(duration * 60)) }
@@ -99,6 +100,9 @@ struct ManualLogSheet: View {
                 }
             }
             .onAppear {
+                // onAppear also fires when returning from the Area list, so only prefill once.
+                guard !prefilled else { return }
+                prefilled = true
                 subjectID = garden.studyTag?.subjectID
                 discipline = garden.discipline
                 activity = garden.activity
