@@ -30,6 +30,28 @@ Repeat steps 3–6 for the second iPhone.
   through **TestFlight** (Product → Archive → Distribute App → TestFlight) so the
   other iPhone can install without being plugged into the Mac.
 
+### Free, automatic renewal with AltStore (third-party)
+
+AltStore re-signs the app over Wi-Fi so it doesn't expire after 7 days. It is
+not made by Apple; see altstore.io for current instructions.
+
+1. On the Mac, install **AltServer** from altstore.io and open it (it lives in
+   the menu bar). Follow its prompts, including any Mail plug-in setup.
+2. Plug in the iPhone, then AltServer menu → **Install AltStore** → choose the
+   iPhone and sign in with your Apple ID. On the iPhone, trust your Apple ID
+   in Settings → General → VPN & Device Management.
+3. In Finder, select the iPhone and tick **Show this iPhone when on Wi-Fi**.
+4. Build the app file: `./ios/scripts/make-ipa.sh` → `ios/build/PrachiPati.ipa`.
+5. AirDrop the .ipa to the iPhone and save it to Files. In AltStore:
+   **My Apps → +** → pick the file.
+6. AltStore refreshes the app in the background whenever the iPhone and the
+   Mac (awake, AltServer running) are on the same Wi-Fi.
+
+Notes: AltStore and the app each use one of a free Apple ID's 3 app slots.
+AltStore may install the app as a separate copy from the Xcode one, so export
+the forest first (More → Export forest), delete the Xcode copy, install via
+AltStore, then import.
+
 ## How the Garden works on iPhone
 
 - Turn the ring to pick 5–120 minutes, then **Plant**.
