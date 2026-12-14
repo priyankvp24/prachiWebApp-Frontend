@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import './GardenApp.css';
 
 const PHASE = { SETUP: 'setup', GROWING: 'growing', COMPLETE: 'complete', DEAD: 'dead' };
-const GROW_C = 2 * Math.PI * 128;
 
 // Returns the UTC timestamp for midnight of the current day in NYC time
 const nycMidnightMs = () => {
@@ -97,8 +96,10 @@ function Platform({ N, E, S, W }) {
 }
 
 // ── OakTree — scales from sapling to full oak based on minutes ────────────────
-function OakTree({ x, y, minutes, seed }) {
-  const sc = 0.6 + Math.min(minutes, 60) / 60 * 0.8; // 0.6 (sapling) → 1.4 (full grown)
+// `sizeMinutes` lets callers fix the geometry and scale it with CSS instead,
+// so size changes can animate smoothly.
+function OakTree({ x, y, minutes, seed, sizeMinutes }) {
+  const sc = 0.6 + Math.min(sizeMinutes ?? minutes, 60) / 60 * 0.8; // 0.6 (sapling) → 1.4 (full grown)
   const R  = 18 * sc;
   const TH = 10 * sc;
   const TW = 5.5 * sc;
@@ -301,7 +302,7 @@ function DayTimeline({ trees, dayKey }) {
           textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
           fontSize="11"
           fill="rgba(255,255,255,0.28)"
-          fontFamily="Poppins,sans-serif"
+          fontFamily="Inter,sans-serif"
         >
           {h === 0 || h === 24 ? '12a' : h === 12 ? '12p' : `${h < 12 ? h : h - 12}${h < 12 ? 'a' : 'p'}`}
         </text>
@@ -373,85 +374,170 @@ function DailyView({ forest, onTreeClick }) {
   );
 }
 
-// ── Other scenes ─────────────────────────────────────────────────────────────
-function ForestGrowingScene({ progress }) {
-  const isSeedling = progress < 0.12;
-  const sp = isSeedling ? progress / 0.12 : 1;
-  const tp = isSeedling ? 0.04 : Math.max(0.04, (progress - 0.12) / 0.88);
+// ── Focus dial (Forest-style) ────────────────────────────────────────────────
+const DIAL_R = 134;                 // progress ring radius
+const DISC_R = 112;                 // cream disc radius
+const RING_C = 2 * Math.PI * DIAL_R;
+const TREE_BASE = { x: 150, y: 212 };
+const TREE_ZOOM = 2.3;              // OakTree is drawn small; enlarge for the dial
+const MIN_T = 5, MAX_T = 120, STEP = 5;
+
+const sizeFrac = (m) => (0.6 + Math.min(m, 60) / 60 * 0.8) / 1.4;
+
+const QUOTES = [
+  'Put down your phone. Let it grow.',
+  'Every quiet minute is a new leaf.',
+  'Stay with it — roots take time.',
+  'Slow and steady grows the forest.',
+  'You are doing beautifully. Keep going.',
+];
+
+function Sprout() {
   return (
-    <svg viewBox="0 0 280 280" className="forest-growing-svg">
-      <defs><clipPath id="creamClip"><circle cx="140" cy="140" r="110" /></clipPath></defs>
-      <circle cx="140" cy="140" r="128" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="10" />
-      <circle cx="140" cy="140" r="128" fill="none" stroke="#b5e853" strokeWidth="10"
-        strokeLinecap="round" strokeDasharray={GROW_C} strokeDashoffset={(1 - progress) * GROW_C}
-        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'stroke-dashoffset 1s linear' }} />
-      <circle cx="140" cy="140" r="110" fill="#f5e8c0" />
-      <ellipse cx="140" cy="252" rx="122" ry="82" fill="#7B4A2A" clipPath="url(#creamClip)" />
-      <ellipse cx="140" cy="238" rx="106" ry="62" fill="#9B6A4A" clipPath="url(#creamClip)" />
-      <ellipse cx="140" cy="226" rx="88"  ry="42" fill="#A87955" clipPath="url(#creamClip)" />
-      {isSeedling && (
-        <g transform="translate(140,178)">
-          <line x1="0" y1="0" x2="0" y2={-30*sp} stroke="#5a8a2a" strokeWidth="3" strokeLinecap="round" />
-          <ellipse cx="-12" cy={-20*sp} rx={12*sp} ry={7*sp} fill="#6ab33e" transform={`rotate(-35,-12,${-20*sp})`} />
-          <ellipse cx="12"  cy={-20*sp} rx={12*sp} ry={7*sp} fill="#7bc44f" transform={`rotate(35,12,${-20*sp})`} />
-        </g>
-      )}
-      {!isSeedling && (
-        <g transform={`translate(140,178) scale(${tp})`}>
-          <rect x="-7" y="-38" width="14" height="38" rx="2" fill="#6d4c41" />
-          <polygon points="0,-70 -42,-33 42,-33" fill="#2d6a4f" />
-          <polygon points="0,-90 -35,-56 35,-56" fill="#40916c" />
-          <polygon points="0,-108 -28,-73 28,-73" fill="#52b788" />
-          <polygon points="0,-122 -22,-90 22,-90" fill="#74c69d" />
-        </g>
-      )}
-    </svg>
+    <g>
+      <path d="M0,2 C0,-8 0,-16 0,-24" stroke="#5f8f2f" strokeWidth="3" strokeLinecap="round" fill="none" />
+      <path d="M0,-17 C-5,-28 -19,-29 -23,-21 C-15,-14 -6,-14 0,-17Z" fill="#79bd4a" />
+      <path d="M0,-21 C5,-32 19,-33 23,-25 C15,-18 6,-18 0,-21Z" fill="#94d35e" />
+    </g>
   );
 }
 
-function CompleteScene() {
+function FocusDial({ phase, ringFrac, minutes, growth, dragging, svgRef, svgProps }) {
+  const setup   = phase === PHASE.SETUP;
+  const growing = phase === PHASE.GROWING;
+  const dead    = phase === PHASE.DEAD;
+
+  const knobA = ringFrac * 2 * Math.PI - Math.PI / 2;
+  const kx = 150 + DIAL_R * Math.cos(knobA);
+  const ky = 150 + DIAL_R * Math.sin(knobA);
+
+  const showSprout = growing && growth < 0.08;
+  const treeScale = TREE_ZOOM * sizeFrac(minutes) * (growing ? 0.22 + 0.78 * growth : 1);
+
+  const ringTransition = dragging
+    ? 'none'
+    : growing ? 'stroke-dashoffset 1s linear' : 'stroke-dashoffset 0.6s cubic-bezier(0.22,1,0.36,1)';
+
   return (
-    <svg viewBox="0 0 240 200" className="garden-scene-svg">
-      <rect x="0" y="158" width="240" height="42" fill="#1b2e1b" />
-      <path d="M0,158 Q15,150 30,156 Q45,162 60,154 Q75,146 90,153 Q105,160 120,153 Q135,146 150,153 Q165,160 180,154 Q195,148 210,154 Q225,160 240,156 L240,162 L0,162 Z" fill="#2d6a4f" />
-      <rect x="113" y="115" width="14" height="47" rx="3" fill="#6d4c41" />
-      <polygon points="120,72  80,130 160,130" fill="#2d6a4f" />
-      <polygon points="120,52  82,108 158,108" fill="#40916c" />
-      <polygon points="120,34  85,88  155,88"  fill="#52b788" />
-      <polygon points="120,18  88,65  152,65"  fill="#74c69d" />
-      <line x1="62" y1="162" x2="62" y2="152" stroke="#2d6a4f" strokeWidth="1.5" />
-      <circle cx="62" cy="149" r="3.5" fill="#ffd166" /><circle cx="56" cy="146" r="3" fill="#ffd166" />
-      <circle cx="68" cy="146" r="3" fill="#ffd166" /><circle cx="62" cy="149" r="2" fill="#cf9c00" />
-      <line x1="182" y1="162" x2="182" y2="152" stroke="#2d6a4f" strokeWidth="1.5" />
-      <circle cx="182" cy="149" r="3.5" fill="#ea75af" /><circle cx="176" cy="146" r="3" fill="#ea75af" />
-      <circle cx="188" cy="146" r="3" fill="#ea75af" /><circle cx="182" cy="149" r="2" fill="white" opacity="0.7" />
-    </svg>
+    <div className={`dial dial--${phase}${dragging ? ' is-dragging' : ''}`}>
+      <svg ref={svgRef} viewBox="0 0 300 300" className="dial-svg" {...svgProps}>
+        <defs>
+          <radialGradient id="dialDisc" cx="50%" cy="34%" r="72%">
+            <stop offset="0%" stopColor="#fdf7e6" />
+            <stop offset="100%" stopColor="#eedfbd" />
+          </radialGradient>
+          <radialGradient id="dialDiscDead" cx="50%" cy="34%" r="72%">
+            <stop offset="0%" stopColor="#ece4d8" />
+            <stop offset="100%" stopColor="#cdbfac" />
+          </radialGradient>
+          <linearGradient id="dialSoil" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#b9855a" />
+            <stop offset="100%" stopColor="#7d5031" />
+          </linearGradient>
+          <clipPath id="dialDiscClip"><circle cx="150" cy="150" r={DISC_R} /></clipPath>
+          <filter id="dialKnobShadow" x="-50%" y="-50%" width="200%" height="200%">
+            <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0b3328" floodOpacity="0.35" />
+          </filter>
+          <filter id="dialDiscShadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="10" stdDeviation="12" floodColor="#0b3328" floodOpacity="0.28" />
+          </filter>
+        </defs>
+
+        {/* Soft breathing halo */}
+        <circle className="dial-halo" cx="150" cy="150" r="146" />
+
+        {/* Track + progress */}
+        <circle cx="150" cy="150" r={DIAL_R} fill="none" className="dial-track" strokeWidth="10" />
+        <circle
+          cx="150" cy="150" r={DIAL_R} fill="none"
+          className="dial-progress" strokeWidth="10" strokeLinecap="round"
+          strokeDasharray={RING_C}
+          strokeDashoffset={RING_C * (1 - Math.max(ringFrac, 0.0001))}
+          transform="rotate(-90 150 150)"
+          style={{ transition: ringTransition }}
+        />
+
+        {/* Disc */}
+        <circle cx="150" cy="150" r={DISC_R} fill={dead ? 'url(#dialDiscDead)' : 'url(#dialDisc)'}
+          filter="url(#dialDiscShadow)" className="dial-disc" />
+
+        {/* Soil mound */}
+        <g clipPath="url(#dialDiscClip)">
+          <ellipse cx="150" cy="268" rx="160" ry="78" fill="#6f4529" />
+          <ellipse cx="150" cy="250" rx="118" ry="50" fill="url(#dialSoil)" />
+          <ellipse cx="150" cy="232" rx="84" ry="26" fill={dead ? '#a48a6d' : '#c39064'} />
+          <ellipse cx="150" cy="216" rx="52" ry="9" fill={dead ? '#9c8a74' : '#86c25e'} opacity="0.9" />
+          <ellipse cx="138" cy="213" rx="24" ry="3.5" fill="#ffffff" opacity={dead ? 0.08 : 0.22} />
+        </g>
+
+        {/* Tree */}
+        <g
+          className="dial-tree"
+          style={{
+            transform: `translate(${TREE_BASE.x}px, ${TREE_BASE.y}px) scale(${dead ? TREE_ZOOM * 1.25 : treeScale})`,
+            transition: growing ? 'transform 1s linear' : 'transform 0.7s cubic-bezier(0.22,1,0.36,1)',
+          }}
+        >
+          <g className="dial-sway">
+            <g className="dial-layer" style={{ opacity: showSprout ? 1 : 0 }}>
+              <g style={{ transform: 'scale(1.1)' }}><Sprout /></g>
+            </g>
+            <g className="dial-layer" style={{ opacity: showSprout || dead ? 0 : 1 }}>
+              <OakTree x={0} y={0} minutes={minutes} sizeMinutes={60} seed={42} />
+            </g>
+            <g className="dial-layer" style={{ opacity: dead ? 1 : 0 }}>
+              <g style={{ transform: 'scale(0.82)' }}><DeadIsoTree x={0} y={0} seed={7} /></g>
+            </g>
+          </g>
+        </g>
+
+        {/* Knob */}
+        {setup && (
+          <g className="dial-knob" filter="url(#dialKnobShadow)">
+            <circle cx={kx} cy={ky} r="14" fill="#ffffff" />
+            <circle cx={kx} cy={ky} r="4.5" fill="#3f9e84" />
+          </g>
+        )}
+      </svg>
+    </div>
   );
 }
 
-function DeadScene() {
+// Well-spread pseudo-random value in [0, 1) for a given integer
+const hash01 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+function GardenMotes() {
   return (
-    <svg viewBox="0 0 240 200" className="garden-scene-svg">
-      <rect x="0" y="158" width="240" height="42" fill="#120d0a" />
-      <path d="M0,158 Q20,153 45,158 Q70,163 95,156 Q120,149 145,156 Q170,163 195,157 Q215,151 240,158 L240,162 L0,162 Z" fill="#251a0e" />
-      <rect x="113" y="115" width="14" height="47" rx="3" fill="#2e1f0f" />
-      <path d="M120,115 Q119,88 120,55" stroke="#2e1f0f" strokeWidth="5" strokeLinecap="round" fill="none" />
-      <path d="M119,132 Q96,118 78,106" stroke="#2e1f0f" strokeWidth="4" strokeLinecap="round" fill="none" />
-      <path d="M121,132 Q144,118 162,106" stroke="#2e1f0f" strokeWidth="4" strokeLinecap="round" fill="none" />
-      <path d="M119,98 Q104,84 96,70" stroke="#2e1f0f" strokeWidth="3" strokeLinecap="round" fill="none" />
-      <path d="M121,98 Q136,84 144,70" stroke="#2e1f0f" strokeWidth="3" strokeLinecap="round" fill="none" />
-      <path d="M120,55 Q114,44 110,36" stroke="#2e1f0f" strokeWidth="2" strokeLinecap="round" fill="none" />
-      <path d="M120,55 Q126,44 130,36" stroke="#2e1f0f" strokeWidth="2" strokeLinecap="round" fill="none" />
-    </svg>
+    <div className="garden-motes" aria-hidden="true">
+      {Array.from({ length: 16 }, (_, i) => (
+        <span
+          key={i}
+          style={{
+            '--x': `${(hash01(i + 1) * 100).toFixed(1)}%`,
+            '--s': `${(2.5 + hash01(i + 41) * 3.5).toFixed(1)}px`,
+            '--d': `${(16 + hash01(i + 83) * 16).toFixed(1)}s`,
+            '--delay': `-${(hash01(i + 127) * 30).toFixed(1)}s`,
+            '--drift': `${(hash01(i + 173) * 80 - 40).toFixed(0)}px`,
+          }}
+        />
+      ))}
+    </div>
   );
 }
+
+const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
 // ── Main GardenApp ────────────────────────────────────────────────────────────
 function GardenApp() {
   const [phase, setPhase]               = useState(PHASE.SETUP);
-  const [selectedTime, setSelectedTime] = useState(0);
+  const [selectedTime, setSelectedTime] = useState(() => {
+    const saved = parseInt(localStorage.getItem('garden_last_minutes') || '', 10);
+    return saved >= MIN_T && saved <= MAX_T ? saved : 25;
+  });
   const [timeLeft, setTimeLeft]         = useState(0);
   const [isDragging, setIsDragging]     = useState(false);
+  const [confirmGiveUp, setConfirmGiveUp] = useState(false);
+  const [quoteIdx, setQuoteIdx]         = useState(0);
   const [forest, setForest]             = useState(() => {
     try { return JSON.parse(localStorage.getItem('garden_forest') || '[]'); }
     catch { return []; }
@@ -459,21 +545,24 @@ function GardenApp() {
   const [timeFilter, setTimeFilter]     = useState('all');
   const [view, setView]                 = useState('forest');
   const [popup, setPopup]               = useState(null);
-  const circleRef    = useRef(null);
+  const dialRef      = useRef(null);
   const totalTimeRef = useRef(0);
+  const endAtRef     = useRef(0);
   const timeLeftRef  = useRef(0);
   const killTreeRef  = useRef(null);
-  const SETUP_R = 90;
-  const SETUP_C = 2 * Math.PI * SETUP_R;
+  const selectedRef  = useRef(selectedTime);
+  selectedRef.current = selectedTime;
 
   const progress = totalTimeRef.current > 0
     ? (totalTimeRef.current - timeLeft) / totalTimeRef.current : 0;
 
+  // Wall-clock countdown: stays accurate even if ticks are delayed
   useEffect(() => {
-    if (phase !== PHASE.GROWING || timeLeft <= 0) return;
-    const t = setTimeout(() => setTimeLeft(tl => tl - 1), 1000);
-    return () => clearTimeout(t);
-  }, [phase, timeLeft]);
+    if (phase !== PHASE.GROWING) return;
+    const tick = () => setTimeLeft(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== PHASE.GROWING || timeLeft !== 0 || totalTimeRef.current === 0) return;
@@ -505,6 +594,26 @@ function GardenApp() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [phase]);
 
+  // Let the app shell know when we're in immersive focus mode
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('garden:focus', { detail: phase === PHASE.GROWING }));
+  }, [phase]);
+  useEffect(() => () => window.dispatchEvent(new CustomEvent('garden:focus', { detail: false })), []);
+
+  // Gently rotate the encouragement line while growing
+  useEffect(() => {
+    if (phase !== PHASE.GROWING) return;
+    const id = setInterval(() => setQuoteIdx(i => (i + 1) % QUOTES.length), 18000);
+    return () => clearInterval(id);
+  }, [phase]);
+
+  // "Give up" needs a second tap, like the real thing
+  useEffect(() => {
+    if (!confirmGiveUp) return;
+    const t = setTimeout(() => setConfirmGiveUp(false), 3200);
+    return () => clearTimeout(t);
+  }, [confirmGiveUp]);
+
   const killTree = () => {
     const elapsedMinutes = Math.max(0, Math.round((totalTimeRef.current - timeLeftRef.current) / 60));
     const deadTree = { id: Date.now(), minutes: elapsedMinutes, dead: true };
@@ -526,33 +635,67 @@ function GardenApp() {
   killTreeRef.current = killTree;
 
   const startSession = () => {
-    if (selectedTime < 1) return;
+    if (selectedTime < MIN_T) return;
+    localStorage.setItem('garden_last_minutes', String(selectedTime));
     totalTimeRef.current = selectedTime * 60;
+    endAtRef.current = Date.now() + selectedTime * 60 * 1000;
     setTimeLeft(selectedTime * 60);
+    setQuoteIdx(Math.floor(Math.random() * QUOTES.length));
+    setConfirmGiveUp(false);
     setPhase(PHASE.GROWING);
   };
   const resetToSetup = () => { totalTimeRef.current = 0; setTimeLeft(0); setPhase(PHASE.SETUP); };
 
-  const updateTime = (clientX, clientY) => {
-    if (!circleRef.current) return;
-    const rect = circleRef.current.getBoundingClientRect();
-    const angle = Math.atan2(clientY - (rect.top + rect.height/2), clientX - (rect.left + rect.width/2)) * (180/Math.PI) + 90;
-    setSelectedTime(Math.max(0, Math.min(120, Math.round((((angle%360)+360)%360)/360*120))));
+  const onGiveUp = () => {
+    if (confirmGiveUp) { setConfirmGiveUp(false); killTree(); }
+    else setConfirmGiveUp(true);
   };
-  const handleMouseDown = (e) => { setIsDragging(true); updateTime(e.clientX, e.clientY); };
-  const handleMouseMove = (e) => { if (isDragging) updateTime(e.clientX, e.clientY); };
-  const handleMouseUp   = () => setIsDragging(false);
 
-  const handleTouchStart = (e) => { e.preventDefault(); setIsDragging(true); updateTime(e.touches[0].clientX, e.touches[0].clientY); };
-  const handleTouchMove  = (e) => { e.preventDefault(); if (isDragging) updateTime(e.touches[0].clientX, e.touches[0].clientY); };
-  const handleTouchEnd   = () => setIsDragging(false);
+  // ── Dial interaction ──
+  const setMinutes = (m) => {
+    const next = Math.max(MIN_T, Math.min(MAX_T, m));
+    if (next !== selectedRef.current) {
+      navigator.vibrate?.(4);
+      setSelectedTime(next);
+    }
+  };
 
-  const setupProgress = (selectedTime / 120) * SETUP_C;
-  const indAngle = (selectedTime / 120) * 2 * Math.PI;
-  const indX = 110 + SETUP_R * Math.cos(indAngle);
-  const indY = 110 + SETUP_R * Math.sin(indAngle);
-  const fmt  = (s) => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+  const pointToMinutes = (clientX, clientY) => {
+    const rect = dialRef.current.getBoundingClientRect();
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const deg = ((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
+    let m = Math.round((deg / 360 * MAX_T) / STEP) * STEP;
+    const prev = selectedRef.current;
+    // Don't wrap across 12 o'clock: pin to the end you came from
+    if (prev >= MAX_T - 30 && m <= 30) m = MAX_T;
+    if (prev <= MIN_T + 25 && m >= MAX_T - 25) m = MIN_T;
+    return m === 0 ? MAX_T : m;
+  };
+
+  const onDialPointerDown = (e) => {
+    if (phase !== PHASE.SETUP || !dialRef.current) return;
+    const rect = dialRef.current.getBoundingClientRect();
+    const scale = rect.width / 300;
+    const dist = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2)) / scale;
+    if (dist < 92) return; // inner disc isn't a handle
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setIsDragging(true);
+    setMinutes(pointToMinutes(e.clientX, e.clientY));
+  };
+  const onDialPointerMove = (e) => { if (isDragging) setMinutes(pointToMinutes(e.clientX, e.clientY)); };
+  const onDialPointerUp = () => setIsDragging(false);
+
+  const onDialKeyDown = (e) => {
+    if (phase !== PHASE.SETUP) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp')   { e.preventDefault(); setMinutes(selectedTime + STEP); }
+    if (e.key === 'ArrowLeft'  || e.key === 'ArrowDown') { e.preventDefault(); setMinutes(selectedTime - STEP); }
+    if (e.key === 'Enter') startSession();
+  };
+
   const totalMinutes = forest.reduce((s, t) => s + t.minutes, 0);
+  const liveCount    = forest.filter(t => !t.dead).length;
 
   const activeDef      = TIME_FILTERS.find(f => f.key === timeFilter);
   const cutoff         = activeDef.ms ? Date.now() - activeDef.ms : 0;
@@ -561,130 +704,150 @@ function GardenApp() {
   const filteredLive   = filteredForest.filter(t => !t.dead).length;
   const filteredDead   = filteredForest.filter(t =>  t.dead).length;
 
+  const sessionMinutes = Math.round(totalTimeRef.current / 60) || selectedTime;
+  const ringFrac =
+    phase === PHASE.SETUP    ? selectedTime / MAX_T :
+    phase === PHASE.COMPLETE ? 1 :
+    progress;
+
+  const clock =
+    phase === PHASE.SETUP    ? fmtClock(selectedTime * 60) :
+    phase === PHASE.GROWING  ? fmtClock(timeLeft) :
+    phase === PHASE.COMPLETE ? fmtClock(sessionMinutes * 60) :
+    fmtClock(Math.max(0, totalTimeRef.current - timeLeftRef.current));
+
+  const header = {
+    [PHASE.SETUP]:    { eyebrow: 'Focus', title: 'Plant a tree', sub: 'Turn the ring to choose your time' },
+    [PHASE.GROWING]:  { eyebrow: 'Growing', title: QUOTES[quoteIdx], sub: null, quote: true },
+    [PHASE.COMPLETE]: { eyebrow: 'Well done', title: 'Your oak is planted', sub: `${sessionMinutes} minutes of quiet focus` },
+    [PHASE.DEAD]:     { eyebrow: 'Session ended', title: 'Your tree withered', sub: 'It’s okay — every forest has a few. Try again.' },
+  }[phase];
+
   return (
-    <div className="garden-app" onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
+    <div className={`garden-app phase-${phase}`}>
+      <GardenMotes />
       {popup && <TreePopup popup={popup} onClose={() => setPopup(null)} />}
 
-      {phase === PHASE.SETUP && (
-        <div className="gphase">
-          <h2 className="gphase-title">Plant a Tree</h2>
-          <p className="gphase-sub">Drag to set your focus time</p>
-          <div className="setup-ring-wrapper">
-            <svg ref={circleRef} className="setup-ring-svg" width="220" height="220"
-              onMouseDown={handleMouseDown}
-              onTouchStart={handleTouchStart}>
-              <circle cx="110" cy="110" r={SETUP_R} fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="12" />
-              <circle cx="110" cy="110" r={SETUP_R} fill="none" stroke="white" strokeWidth="12"
-                strokeLinecap="round" strokeDasharray={SETUP_C} strokeDashoffset={SETUP_C - setupProgress}
-                style={{ transition: isDragging ? 'none' : 'stroke-dashoffset 0.1s' }} />
-              <circle cx={indX} cy={indY} r="9" fill="white" stroke="#40916c" strokeWidth="2" style={{ cursor: 'grab' }} />
-            </svg>
-            <div className="ring-label">
-              <svg width="100" height="95" viewBox="-50 -78 100 95" style={{ overflow: 'visible', display: 'block' }}>
-                {selectedTime > 0
-                  ? <OakTree x={0} y={0} minutes={selectedTime} seed={42} />
-                  : <text x="0" y="-20" textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.45)" fontFamily="'Poppins',sans-serif">drag to set</text>
-                }
-              </svg>
-              <span className="ring-minutes">{selectedTime}</span>
-              <span className="ring-unit">min</span>
-            </div>
+      <section className="focus-stage" aria-live="polite">
+        <header className="focus-header" key={`${phase}-${quoteIdx}`}>
+          <p className="focus-eyebrow">{header.eyebrow}</p>
+          <h1 className={`focus-title${header.quote ? ' is-quote' : ''}`}>{header.title}</h1>
+          {header.sub && <p className="focus-sub">{header.sub}</p>}
+        </header>
+
+        <FocusDial
+          phase={phase}
+          ringFrac={ringFrac}
+          minutes={phase === PHASE.SETUP ? selectedTime : sessionMinutes}
+          growth={progress}
+          dragging={isDragging}
+          svgRef={dialRef}
+          svgProps={{
+            onPointerDown: onDialPointerDown,
+            onPointerMove: onDialPointerMove,
+            onPointerUp: onDialPointerUp,
+            onPointerCancel: onDialPointerUp,
+            onKeyDown: onDialKeyDown,
+            tabIndex: phase === PHASE.SETUP ? 0 : -1,
+            role: phase === PHASE.SETUP ? 'slider' : 'img',
+            'aria-label': phase === PHASE.SETUP ? 'Focus time in minutes' : 'Tree growth',
+            'aria-valuemin': phase === PHASE.SETUP ? MIN_T : undefined,
+            'aria-valuemax': phase === PHASE.SETUP ? MAX_T : undefined,
+            'aria-valuenow': phase === PHASE.SETUP ? selectedTime : undefined,
+          }}
+        />
+
+        <div className={`focus-clock${phase === PHASE.DEAD ? ' is-muted' : ''}`} aria-label={`${clock} remaining`}>
+          {clock.split('').map((ch, i) => (
+            <span key={i} className={ch === ':' ? 'clock-colon' : 'clock-digit'}>{ch}</span>
+          ))}
+        </div>
+
+        <div className="focus-actions">
+          {phase === PHASE.SETUP && (
+            <button className="btn-plant" onClick={startSession}>Plant</button>
+          )}
+          {phase === PHASE.GROWING && (
+            <button className={`btn-giveup${confirmGiveUp ? ' is-confirming' : ''}`} onClick={onGiveUp}>
+              {confirmGiveUp ? 'Tap again to give up' : 'Give up'}
+            </button>
+          )}
+          {phase === PHASE.COMPLETE && (
+            <>
+              <div className="focus-stats">
+                <div><strong>{liveCount}</strong><span>{liveCount === 1 ? 'tree' : 'trees'}</span></div>
+                <i />
+                <div><strong>{totalMinutes}</strong><span>minutes</span></div>
+              </div>
+              <button className="btn-plant" onClick={resetToSetup}>Plant another</button>
+            </>
+          )}
+          {phase === PHASE.DEAD && (
+            <button className="btn-plant" onClick={resetToSetup}>Try again</button>
+          )}
+        </div>
+      </section>
+
+      {phase !== PHASE.GROWING && (
+        <section className="forest-section">
+          <div className="forest-head">
+            <p className="focus-eyebrow">Your forest</p>
+            <h2 className="forest-title">Every session, a tree</h2>
           </div>
-          <button className="btn-plant" onClick={startSession} disabled={selectedTime === 0}>🌱 Plant</button>
-        </div>
-      )}
+          {forest.length === 0 ? (
+            <p className="forest-empty">No trees yet — complete a session to grow your first oak.</p>
+          ) : (
+            <>
+              <div className="forest-controls">
+                <div className="view-toggle">
+                  <button className={`view-tab${view === 'forest' ? ' active' : ''}`} onClick={() => setView('forest')}>Forest</button>
+                  <button className={`view-tab${view === 'daily'  ? ' active' : ''}`} onClick={() => setView('daily')}>Daily</button>
+                </div>
 
-      {phase === PHASE.GROWING && (
-        <div className="gphase">
-          <p className="grow-tagline">Put down your phone.</p>
-          <ForestGrowingScene progress={progress} />
-          <div className="countdown">{fmt(timeLeft)}</div>
-          <button className="btn-giveup" onClick={killTree}>Give Up</button>
-        </div>
-      )}
+                <div className="forest-filter-bar">
+                  {TIME_FILTERS.map(f => (
+                    <button
+                      key={f.key}
+                      className={`filter-pill${timeFilter === f.key ? ' active' : ''}`}
+                      onClick={() => setTimeFilter(f.key)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-      {phase === PHASE.COMPLETE && (
-        <div className="gphase">
-          <h2 className="gphase-title success">🎉 Tree Grown!</h2>
-          <p className="gphase-sub">Your tree has been planted in your forest</p>
-          <CompleteScene />
-          <div className="stats-display">
-            <div className="stat-item">
-              <span className="stat-value">{forest.length}</span>
-              <span className="stat-label">{forest.length === 1 ? 'tree' : 'trees'} grown</span>
-            </div>
-            <div className="stat-divider" />
-            <div className="stat-item">
-              <span className="stat-value">{totalMinutes}</span>
-              <span className="stat-label">minutes focused</span>
-            </div>
-          </div>
-          <button className="btn-plant" onClick={resetToSetup}>Plant Another</button>
-        </div>
-      )}
-
-      {phase === PHASE.DEAD && (
-        <div className="gphase">
-          <h2 className="gphase-title dead">Your tree died 🥀</h2>
-          <p className="gphase-sub">You left the page or gave up</p>
-          <DeadScene />
-          <button className="btn-plant" onClick={resetToSetup}>Try Again</button>
-        </div>
-      )}
-
-      <div className="forest-section">
-        <h3 className="forest-title">My Forest</h3>
-        {forest.length === 0 ? (
-          <p className="forest-empty">No trees yet — complete a session to grow your first oak.</p>
-        ) : (
-          <>
-            <div className="view-toggle">
-              <button className={`view-tab${view === 'forest' ? ' active' : ''}`} onClick={() => setView('forest')}>Forest</button>
-              <button className={`view-tab${view === 'daily'  ? ' active' : ''}`} onClick={() => setView('daily')}>Daily</button>
-            </div>
-
-            <div className="forest-filter-bar">
-              {TIME_FILTERS.map(f => (
-                <button
-                  key={f.key}
-                  className={`filter-pill${timeFilter === f.key ? ' active' : ''}`}
-                  onClick={() => setTimeFilter(f.key)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            {filteredForest.length === 0 ? (
-              <p className="forest-empty">No trees in this period.</p>
-            ) : view === 'forest' ? (
-              <div className="iso-forest-wrap">
-                <IsometricForest
+              {filteredForest.length === 0 ? (
+                <p className="forest-empty">No trees in this period.</p>
+              ) : view === 'forest' ? (
+                <div className="iso-forest-wrap">
+                  <IsometricForest
+                    forest={filteredForest}
+                    onTreeClick={(tree, x, y) => setPopup({ tree, x, y })}
+                  />
+                </div>
+              ) : (
+                <DailyView
                   forest={filteredForest}
                   onTreeClick={(tree, x, y) => setPopup({ tree, x, y })}
                 />
-              </div>
-            ) : (
-              <DailyView
-                forest={filteredForest}
-                onTreeClick={(tree, x, y) => setPopup({ tree, x, y })}
-              />
-            )}
-
-            <div className="forest-stats-bar">
-              <span className="fstat"><span className="fstat-val">{filteredMins}</span> mins</span>
-              <span className="fstat-dot" />
-              <span className="fstat"><span className="fstat-val">{filteredLive}</span> 🌳</span>
-              {filteredDead > 0 && (
-                <>
-                  <span className="fstat-dot" />
-                  <span className="fstat"><span className="fstat-val">{filteredDead}</span> 🥀</span>
-                </>
               )}
-            </div>
-          </>
-        )}
-      </div>
+
+              <div className="forest-stats-bar">
+                <span className="fstat"><span className="fstat-val">{filteredMins}</span> min</span>
+                <span className="fstat-dot" />
+                <span className="fstat"><span className="fstat-val">{filteredLive}</span> {filteredLive === 1 ? 'tree' : 'trees'}</span>
+                {filteredDead > 0 && (
+                  <>
+                    <span className="fstat-dot" />
+                    <span className="fstat"><span className="fstat-val">{filteredDead}</span> withered</span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,12 +1,17 @@
 import React from 'react';
+import PlaceholderPage from '../components/PlaceholderPage';
+import { CheckIcon } from '../components/Icons';
 
-function ToDo() {
-  return (
-    <div className="content">
-      <h1>🗒️ To-Do</h1>
-      <p>Welcome to the To-Do page!</p>
-    </div>
-  );
-}
+const ToDo = () => (
+  <PlaceholderPage
+    eyebrow="To-Do"
+    title="Today’s"
+    accent="intentions"
+    lede="A quiet list of what matters today — nothing more."
+    Icon={CheckIcon}
+    emptyTitle="A clear slate"
+    emptyText="Your to-do list is coming soon. For now, enjoy the empty space."
+  />
+);
 
 export default ToDo;

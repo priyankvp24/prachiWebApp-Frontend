@@ -154,17 +154,17 @@ const ICloudGallery = () => {
   }, [selectedPhoto, handleKeyDown]);
 
   return (
-    <div className="icloud-gallery">
+    <div className="icloud-gallery page-inner">
       <div className="gallery-header">
-        <h1>📸 iCloud Shared Album Gallery</h1>
-        <p className="gallery-description">
-          Enter your iCloud Shared Album's public URL to display photos. 
-          The album must have "Public Website" enabled.
+        <p className="eyebrow reveal" style={{ '--i': 0 }}>Gallery</p>
+        <h1 className="page-title reveal" style={{ '--i': 1 }}>Shared <em>album</em></h1>
+        <p className="page-lede reveal" style={{ '--i': 2 }}>
+          Photos from an iCloud Shared Album with “Public Website” turned on.
         </p>
       </div>
 
       {/* Configuration Section */}
-      <div className="config-section">
+      <div className="config-section card reveal" style={{ '--i': 3 }}>
         {!configured ? (
           <form onSubmit={handleSaveUrl} className="config-form">
             <div className="form-group">
@@ -179,13 +179,13 @@ const ICloudGallery = () => {
               />
             </div>
             <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? 'Saving...' : 'Save Album URL & Fetch Photos'}
+              {loading ? 'Saving…' : 'Save & fetch photos'}
             </button>
           </form>
         ) : (
           <div className="config-status">
             <div className="status-info">
-              <p><strong>Album configured:</strong></p>
+              <p className="status-label">Connected album</p>
               <p className="album-url">{savedUrl}</p>
               {lastFetched && (
                 <p className="last-fetched">
@@ -199,7 +199,7 @@ const ICloudGallery = () => {
                 className="btn-primary" 
                 disabled={fetching}
               >
-                {fetching ? 'Fetching...' : '🔄 Refresh Photos'}
+                {fetching ? 'Refreshing…' : 'Refresh photos'}
               </button>
               <button onClick={handleClear} className="btn-danger">
                 Clear
@@ -225,7 +225,7 @@ const ICloudGallery = () => {
 
       {/* Photo Gallery */}
       <div className="gallery-section">
-        <h2>Photo Gallery</h2>
+        <h2 className="section-title">Photos</h2>
         {photos.length === 0 ? (
           <div className="no-photos">
             {configured 

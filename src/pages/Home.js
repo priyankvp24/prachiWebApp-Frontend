@@ -171,37 +171,62 @@ const Home = () => {
     return () => { cancelled = true; };
   }, []);
 
+  const today = new Date().toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York',
+  });
+
   return (
-    <div className="home-layout">
-      <div className="left-panel">
-        <img src="/pretty_lady.jpeg" alt="pretty lady" className="pretty-lady" />
-      </div>
-      <div className="right-panel">
-        <div className="emoji-display">
-          <img src="/monkeypls.gif" alt="monkey" className="monkey-gif" />
-          <span className="welcome-text">WELCOME!</span>
-          {displayedEmojis.map((item) => (
-            <span key={item.key} className={`emoji-item ${item.visible ? "visible" : "hidden"}`}>
-              {item.emoji}
-            </span>
-          ))}
+    <div className="home page-inner">
+      <section className="home-hero">
+        <div className="portrait reveal" style={{ '--i': 0 }}>
+          <div className="portrait-ring" />
+          <img src="/pretty_lady.jpeg" alt="Prachi" className="portrait-img" />
         </div>
-        <div className="photo-grid">
+        <div className="home-intro">
+          <p className="eyebrow reveal" style={{ '--i': 1 }}>{today}</p>
+          <h1 className="page-title reveal" style={{ '--i': 2 }}>
+            Welcome <em>home</em>
+            <img src="/monkeypls.gif" alt="" className="monkey-gif" />
+          </h1>
+          <p className="page-lede reveal" style={{ '--i': 3 }}>
+            A little corner of the internet for focus, memories and everything in between.
+          </p>
+          <div className="emoji-display reveal" style={{ '--i': 4 }} aria-hidden="true">
+            {displayedEmojis.map((item) => (
+              <span key={item.key} className={`emoji-item ${item.visible ? "visible" : "hidden"}`}>
+                {item.emoji}
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="home-photos">
+        <div className="section-head reveal" style={{ '--i': 5 }}>
+          <p className="eyebrow">Moments</p>
+          <h2 className="section-title">Lately</h2>
+        </div>
+        <div className="home-photo-grid">
           {displayedPhotos.length === 0 ? (
-            <p className="loading-photos">Loading photos...</p>
+            Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="home-photo skeleton" style={{ '--i': i }} />
+            ))
           ) : (
-            displayedPhotos.map((item) => (
-              <div
+            displayedPhotos.map((item, i) => (
+              <button
+                type="button"
                 key={item.key}
-                className={`photo-container ${item.visible ? "visible" : "hidden"}`}
+                className={`home-photo ${item.visible ? "visible" : "hidden"}`}
+                style={{ '--i': i }}
                 onClick={() => item.visible && setSelectedPhoto(item.src)}
+                aria-label="Open photo"
               >
-                <img src={item.src} alt="" className="grid-photo" />
-              </div>
+                <img src={item.src} alt="" loading="lazy" />
+              </button>
             ))
           )}
         </div>
-      </div>
+      </section>
 
       {selectedPhoto && (
         <div className="photo-modal-overlay" onClick={() => setSelectedPhoto(null)}>

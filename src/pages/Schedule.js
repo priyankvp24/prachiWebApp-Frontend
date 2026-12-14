@@ -1,12 +1,17 @@
 import React from 'react';
+import PlaceholderPage from '../components/PlaceholderPage';
+import { CalendarIcon } from '../components/Icons';
 
-function Schedule() {
-  return (
-    <div className="content">
-      <h1>📅 Schedule</h1>
-      <p>Welcome to the Schedule page!</p>
-    </div>
-  );
-}
+const Schedule = () => (
+  <PlaceholderPage
+    eyebrow="Schedule"
+    title="The shape of"
+    accent="the week"
+    lede="Classes, clinic hours and everything in between, in one calm view."
+    Icon={CalendarIcon}
+    emptyTitle="Nothing scheduled yet"
+    emptyText="Your calendar will live here soon."
+  />
+);
 
 export default Schedule;
