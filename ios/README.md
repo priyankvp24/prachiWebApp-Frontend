@@ -39,7 +39,7 @@ Repeat steps 3–6 for the second iPhone.
   Two separate lock signals are checked, so a sleeping phone isn't mistaken
   for leaving.
 - Switching to another app or the home screen shows a notification, and she has
-  **10 seconds** to come back before the tree withers. Locking the phone *after*
+  **5 seconds** to come back before the tree withers. Locking the phone *after*
   switching away doesn't save it.
 - If iOS closes the app while the phone is locked (it sometimes does to save
   memory), reopening it resumes the same tree. If the time ran out meanwhile,

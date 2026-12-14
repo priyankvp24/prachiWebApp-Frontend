@@ -70,7 +70,7 @@ enum TimeFilter: String, CaseIterable, Identifiable {
 final class GardenModel {
     static let minMinutes = 5, maxMinutes = 120, step = 5
     /// How long you may leave the app (without locking the phone) before the tree withers.
-    static let graceSeconds: TimeInterval = 10
+    static let graceSeconds: TimeInterval = 5
 
     static let quotes = [
         "Put down your phone. Let it grow.",
@@ -281,7 +281,7 @@ final class GardenModel {
     // The tree only dies if she LEAVES the app (home screen, another app).
     // The phone going to sleep or being locked is always fine: when she unlocks,
     // she's right back in the Garden with the tree still growing.
-    // Switching apps by accident gets a 10-second grace period and a nudge.
+    // Switching apps by accident gets a 5-second grace period and a nudge.
 
     func didEnterBackground() {
         guard phase == .growing else { return }
@@ -292,8 +292,9 @@ final class GardenModel {
         let task = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackgroundTask() }
         backgroundTask = task
 
-        // Nudge only if this doesn't look like the phone going to sleep.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+        // Nudge only if this doesn't look like the phone going to sleep. Sent after
+        // 1 s: long enough for the lock signal to arrive, early enough to act on.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self, self.phase == .growing, self.leftAt == left else { return }
             if !LockObserver.shared.lockedWhenLeaving(left) {
                 Notifications.warnLeaving(grace: Int(Self.graceSeconds))
@@ -501,7 +502,7 @@ enum Notifications {
     static func warnLeaving(grace: Int) {
         let content = UNMutableNotificationContent()
         content.title = "Your tree is still growing 🌱"
-        content.body = "Come back within \(grace) seconds or it will wither."
+        content.body = "Come back now — it withers in \(grace) seconds."
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: warnID, content: content, trigger: nil))
