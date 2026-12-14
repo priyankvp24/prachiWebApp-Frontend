@@ -185,7 +185,11 @@ struct SubjectPickerSheet: View {
         let subtitle: String = {
             guard let s = subject else { return "Just focus · grows an oak" }
             var parts: [String] = []
-            if let c = s.nbeo { parts.append("\(c.items.lowerBound)–\(c.items.upperBound) items") }
+            if let c = s.nbeo {
+                parts.append("\(c.items.lowerBound)–\(c.items.upperBound) items")
+                let p = plan.topicProgress(conditionID: c.id)
+                if p.total > 0 { parts.append("\(p.done)/\(p.total) topics") }
+            }
             if s.weeklyGoal > 0 {
                 parts.append("\(formatMinutes(minutes)) of \(formatMinutes(s.weeklyGoal)) this week")
             } else {
@@ -284,6 +288,8 @@ struct StudyPlanView: View {
             }
 
             if official {
+                ChecklistOverviewSection()
+
                 Section {
                     Stepper(value: $weeklyHours, in: 1...80) {
                         Text("\(weeklyHours) hours a week").foregroundStyle(Theme.ink)

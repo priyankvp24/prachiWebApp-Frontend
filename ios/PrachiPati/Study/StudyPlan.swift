@@ -2,6 +2,35 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// Where a topic stands in her board prep.
+enum TopicStatus: Int, CaseIterable {
+    case notStarted = 0, reviewed = 1, mastered = 2
+
+    var next: TopicStatus {
+        switch self {
+        case .notStarted: .reviewed
+        case .reviewed: .mastered
+        case .mastered: .notStarted
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .notStarted: "Not started"
+        case .reviewed: "Reviewed"
+        case .mastered: "Mastered"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .notStarted: "circle"
+        case .reviewed: "circle.lefthalf.filled"
+        case .mastered: "checkmark.circle.fill"
+        }
+    }
+}
+
 /// What kind of studying a session was.
 enum StudyActivity: String, Codable, CaseIterable, Identifiable {
     case review, questions, flashcards, cases
@@ -129,11 +158,14 @@ final class StudyPlan {
     var exam: ExamPreset = .partI { didSet { save() } }
     var examDate: Date? { didSet { save() } }
     var subjects: [StudySubject] = [] { didSet { save() } }
+    /// NBEO outline checklist: topic id → TopicStatus raw value.
+    var topicStatus: [String: Int] = [:] { didSet { save() } }
 
     private struct Stored: Codable {
         var exam: ExamPreset
         var examDate: Date?
         var subjects: [StudySubject]
+        var topics: [String: Int]?
     }
 
     private static var url: URL {
@@ -146,13 +178,16 @@ final class StudyPlan {
             exam = s.exam
             examDate = s.examDate
             subjects = s.subjects
+            topicStatus = s.topics ?? [:]
         } else {
             subjects = Self.starter(for: .partI)
         }
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(Stored(exam: exam, examDate: examDate, subjects: subjects)) else { return }
+        guard let data = try? JSONEncoder().encode(
+            Stored(exam: exam, examDate: examDate, subjects: subjects, topics: topicStatus)
+        ) else { return }
         try? data.write(to: Self.url, options: [.atomic])
     }
 
@@ -237,6 +272,47 @@ final class StudyPlan {
     func name(for tree: Tree) -> String? {
         guard let id = tree.subjectID else { return tree.subject }
         return subjects.first(where: { $0.id == id })?.name ?? tree.subject
+    }
+
+    // MARK: Topic checklist
+
+    func status(_ topicID: String) -> TopicStatus { TopicStatus(rawValue: topicStatus[topicID] ?? 0) ?? .notStarted }
+
+    func setStatus(_ topicID: String, _ status: TopicStatus) {
+        topicStatus[topicID] = status == .notStarted ? nil : status.rawValue
+    }
+
+    func cycle(_ topicID: String) { setStatus(topicID, status(topicID).next) }
+
+    struct TopicProgress {
+        var reviewed = 0, mastered = 0, total = 0
+        var done: Int { reviewed + mastered }
+        var fraction: Double { total == 0 ? 0 : Double(done) / Double(total) }
+    }
+
+    func topicProgress(conditionID: String) -> TopicProgress {
+        var p = TopicProgress()
+        for section in NBEOOutline.partI[conditionID] ?? [] {
+            for t in section.topics { add(t.id, to: &p) }
+        }
+        return p
+    }
+
+    var overallTopicProgress: TopicProgress {
+        var p = TopicProgress()
+        for sections in NBEOOutline.partI.values {
+            for section in sections { for t in section.topics { add(t.id, to: &p) } }
+        }
+        return p
+    }
+
+    private func add(_ id: String, to p: inout TopicProgress) {
+        p.total += 1
+        switch status(id) {
+        case .reviewed: p.reviewed += 1
+        case .mastered: p.mastered += 1
+        case .notStarted: break
+        }
     }
 
     // MARK: Progress

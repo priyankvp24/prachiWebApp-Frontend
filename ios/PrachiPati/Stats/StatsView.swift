@@ -1355,6 +1355,16 @@ private struct BoardPrepCard: View {
                 }
 
                 if official {
+                    let topics = plan.overallTopicProgress
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Outline covered").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink)
+                            Spacer()
+                            Text("\(topics.done) of \(topics.total) topics · \(topics.mastered) mastered")
+                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink2)
+                        }
+                        TopicProgressBar(progress: topics, height: 8)
+                    }
                     areaComparison(rows: rows, tagged: tagged, share: share)
                     if disciplineTotal > 0 {
                         disciplineComparison(disciplines, total: disciplineTotal)

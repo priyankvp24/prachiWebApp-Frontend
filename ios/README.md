@@ -69,6 +69,10 @@ fine for personal installs, but it could be flagged in an App Store review.
 - Each area grows its own kind of tree (18 species; change them in the study
   plan). Untagged sessions grow oaks.
 - The study plan can set weekly goals from NBEO's item weights.
+- **Topic checklist:** all 266 lettered topics from NBEO's Part I ABS
+  condition-based content outline, by area and discipline section. Tap a topic
+  to mark it reviewed, again for mastered (Study plan → Topic checklist).
+  Source: `ios/PrachiPati/Study/NBEOOutline.swift`.
 - Stats → Board prep compares your share of study time per area and per
   discipline with NBEO's share of the exam, and flags areas below range.
 - Part II, TMOD and Part III still use starter lists until their official
