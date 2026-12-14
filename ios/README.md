@@ -1,0 +1,61 @@
+# Prachi Pati — iPhone app
+
+A native SwiftUI version of the website: **Home**, the Forest-style **Garden**
+focus timer, the iCloud **Gallery**, and **More** (To-Do, Schedule, Links, and
+forest import/export). It uses the same Render backend as the site.
+
+Requirements: a Mac with **Xcode 16 or newer** and an iPhone on **iOS 17 or newer**.
+
+## Install on an iPhone
+
+1. Open `ios/PrachiPati.xcodeproj` in Xcode.
+2. Click the **PrachiPati** project → **PrachiPati** target → **Signing & Capabilities**.
+   - Tick **Automatically manage signing**.
+   - **Team:** pick your Apple ID (Xcode → Settings → Accounts → **+** if it isn't listed).
+   - If Xcode says the bundle identifier is taken, change `com.prachipati.garden`
+     to something unique, e.g. `com.yourname.prachipati`.
+3. Plug in the iPhone, unlock it, and tap **Trust** if asked.
+4. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode** (it restarts).
+5. In Xcode, choose the iPhone in the device menu at the top, then press **Run** (⌘R).
+6. The first time, the iPhone may block the app: go to **Settings → General → VPN &
+   Device Management**, tap your Apple ID, then **Trust**.
+
+Repeat steps 3–6 for the second iPhone.
+
+### Free Apple ID vs. paid developer account
+
+- **Free Apple ID:** the app stops opening after **7 days**. Plug the phone in and
+  press Run again to renew; your trees are kept.
+- **$99/year Apple Developer Program:** installs last a year, and you can share it
+  through **TestFlight** (Product → Archive → Distribute App → TestFlight) so the
+  other iPhone can install without being plugged into the Mac.
+
+## How the Garden works on iPhone
+
+- Turn the ring to pick 5–120 minutes, then **Plant**.
+- **Locking the phone is fine.** Switching to another app shows a notification,
+  and you have **10 seconds** to come back before the tree withers.
+- When the time is up you get a notification, the oak is planted, and the
+  backend's "tree planted" notification fires, the same as on the website.
+- Trees are saved on the phone. To bring over trees grown on the website, use
+  **More → Import from website**.
+
+The lock-screen check relies on an iOS signal Apple doesn't document. That's
+fine for personal installs, but it could be flagged in an App Store review.
+
+## Project layout
+
+```
+ios/
+  PrachiPati.xcodeproj      Xcode project (folders are synced; new files are picked up)
+  PrachiPati/
+    App/        App entry point and tab bar
+    Garden/     Focus dial, tree art, forest + daily views, session model
+    Home/       Portrait, emoji strip, rotating photo grid
+    Gallery/    iCloud shared album: connect, refresh, browse
+    More/       To-Do / Schedule / Links placeholders, forest import/export
+    Shared/     Theme, API client, full-screen photo viewer
+    Assets.xcassets
+```
+
+The backend URL is in `Shared/API.swift` (`API.baseURL`).
