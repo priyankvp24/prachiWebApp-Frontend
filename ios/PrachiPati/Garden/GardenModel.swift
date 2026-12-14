@@ -512,4 +512,87 @@ enum Notifications {
         center.removePendingNotificationRequests(withIdentifiers: [warnID])
         center.removeDeliveredNotifications(withIdentifiers: [warnID])
     }
+
+    // MARK: Come-back reminders
+
+    /// Settings key; reminders are on unless she turns them off in More.
+    static let nudgesEnabledKey = "nudges_enabled"
+    private static let nudgeCount = 15 // 8-hour steps → 5 days
+    private static let nudgeIDs = (0..<20).map { "garden.nudge.\($0)" }
+
+    static var nudgesEnabled: Bool {
+        UserDefaults.standard.object(forKey: nudgesEnabledKey) as? Bool ?? true
+    }
+
+    static func cancelNudges() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: nudgeIDs)
+        center.removeDeliveredNotifications(withIdentifiers: nudgeIDs)
+    }
+
+    /// Schedules a reminder for every 8 hours she stays away, starting now.
+    /// Ones that would land between 10 PM and 8 AM move to 8:30 AM.
+    static func scheduleNudges(forest: [Tree], plan: StudyPlan, now: Date = Date()) {
+        cancelNudges()
+        guard nudgesEnabled else { return }
+
+        let messages = nudgeMessages(forest: forest, plan: plan, now: now)
+        let cal = Calendar.current
+        var step = now
+        var last: Date?
+        var index = 0
+
+        for _ in 0..<nudgeCount {
+            step = step.addingTimeInterval(8 * 3600)
+            var when = step
+            let hour = cal.component(.hour, from: when)
+            if hour >= 22 || hour < 8 {
+                var morning = cal.date(bySettingHour: 8, minute: 30, second: 0, of: when) ?? when
+                if morning < when { morning = cal.date(byAdding: .day, value: 1, to: morning) ?? morning }
+                when = morning
+            }
+            // Two steps can move to the same morning: keep only one.
+            if let last, when.timeIntervalSince(last) < 3 * 3600 { continue }
+            last = when
+
+            let message = messages[index % messages.count]
+            let content = UNMutableNotificationContent()
+            content.title = message.title
+            content.body = message.body
+            content.sound = .default
+            let parts = cal.dateComponents([.year, .month, .day, .hour, .minute], from: when)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: nudgeIDs[index], content: content, trigger: trigger)
+            )
+            index += 1
+        }
+    }
+
+    private static func nudgeMessages(forest: [Tree], plan: StudyPlan, now: Date) -> [(title: String, body: String)] {
+        var out: [(title: String, body: String)] = [
+            ("Your garden misses you 🌱", "It’s been a while. One 25-minute tree is all it takes to get going again."),
+        ]
+        if let days = plan.daysToExam, days > 0 {
+            out.append(("NBEO \(plan.exam.title) · \(days) day\(days == 1 ? "" : "s") to go",
+                        "A focused tree today is a step closer. Pick an area and plant one."))
+        }
+        let streak = FocusStats.compute(trees: forest, period: .week, now: now).currentStreak
+        if streak > 0 {
+            out.append(("Keep your \(streak)-day streak 🔥", "Today’s tree is still waiting to be planted."))
+        }
+        let last = StudyPlan.lastStudied(forest)
+        if let neglected = plan.subjects
+            .filter({ $0.nbeo != nil })
+            .min(by: { (last[$0.id] ?? .distantPast) < (last[$1.id] ?? .distantPast) }) {
+            out.append(("\(neglected.name) is waiting",
+                        "It hasn’t had a tree in a while. Grow a \(neglected.species.name.lowercased()) for it today?"))
+        }
+        let progress = plan.overallTopicProgress
+        if plan.exam.isOfficial, progress.total > 0, progress.done < progress.total {
+            out.append(("\(progress.total - progress.done) topics to go",
+                        "Tick one more off the NBEO checklist with a short session."))
+        }
+        return out
+    }
 }

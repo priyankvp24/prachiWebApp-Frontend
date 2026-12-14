@@ -4,6 +4,7 @@ struct MoreView: View {
     @Environment(GardenModel.self) private var garden
     @State private var showImport = false
     @State private var logging = false
+    @AppStorage(Notifications.nudgesEnabledKey) private var nudges = true
     @State private var confirmClear = false
     @State private var confirmClearAgain = false
 
@@ -36,7 +37,30 @@ struct MoreView: View {
                         }
                     }
 
-                    section("Garden data", index: 3) {
+                    section("Reminders", index: 3) {
+                        Toggle(isOn: $nudges) {
+                            HStack(spacing: 14) {
+                                Image(systemName: "bell")
+                                    .font(.system(size: 17))
+                                    .foregroundStyle(Theme.rose)
+                                    .frame(width: 36, height: 36)
+                                    .background(Theme.rose.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Come-back reminders").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.ink)
+                                    Text("Every 8 hours away · none overnight").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                                }
+                            }
+                        }
+                        .tint(Theme.rose)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .onChange(of: nudges) { _, on in
+                            if on { Notifications.requestAuthorizationIfNeeded() } else { Notifications.cancelNudges() }
+                        }
+                    }
+                    .padding(.top, 22)
+
+                    section("Garden data", index: 4) {
                         Button { logging = true } label: {
                             row("Log a past session", "square.and.pencil", "Studied without the timer? Add it here")
                         }

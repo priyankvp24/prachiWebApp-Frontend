@@ -33,6 +33,7 @@ enum AppTab: Hashable { case home, garden, stats, gallery, more }
 
 struct RootView: View {
     @Environment(GardenModel.self) private var garden
+    @Environment(StudyPlan.self) private var plan
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .home
 
@@ -55,15 +56,20 @@ struct RootView: View {
                 .tag(AppTab.more)
         }
         .onAppear {
+            Notifications.requestAuthorizationIfNeeded()
             // Reopen straight into a session that was still growing.
             if garden.phase == .growing { tab = .garden }
         }
         .onChange(of: tab) { _, _ in Haptics.tick() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .background: garden.didEnterBackground()
+            case .background:
+                garden.didEnterBackground()
+                // A reminder every 8 hours she stays away (cleared when she's back).
+                Notifications.scheduleNudges(forest: garden.forest, plan: plan)
             case .active:
                 garden.didBecomeActive()
+                Notifications.cancelNudges()
                 // After unlocking, always land back on the growing tree.
                 if garden.phase == .growing { tab = .garden }
             default: break

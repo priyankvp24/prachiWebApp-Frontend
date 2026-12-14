@@ -56,6 +56,10 @@ Repeat steps 3–6 for the second iPhone.
   date, start, length, area, discipline and kind of study. Logged trees are
   marked as manual, can be deleted from their detail sheet, and don't send
   the backend notifications.
+- **Come-back reminders:** every 8 hours she stays out of the app (up to 5
+  days), a gentle notification: exam countdown, streak, an NBEO area that
+  needs attention, or checklist progress. Ones that would land 10 PM–8 AM
+  move to 8:30 AM. Opening the app clears them. Off switch: More → Reminders.
 - Trees are saved on the phone. To bring over trees grown on the website, use
   **More → Import from website**.
 
