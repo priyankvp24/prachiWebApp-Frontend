@@ -3,6 +3,7 @@ import SwiftUI
 /// One tree kind per study subject, so the forest shows what was studied.
 enum TreeSpecies: String, Codable, CaseIterable, Identifiable {
     case oak, pine, cherry, maple, birch, cypress, willow, palm, apple, lemon, jacaranda, baobab
+    case ginkgo, olive, magnolia, redwood, bamboo, dogwood
     var id: String { rawValue }
 
     var name: String {
@@ -19,12 +20,19 @@ enum TreeSpecies: String, Codable, CaseIterable, Identifiable {
         case .lemon: "Lemon tree"
         case .jacaranda: "Jacaranda"
         case .baobab: "Baobab"
+        case .ginkgo: "Ginkgo"
+        case .olive: "Olive tree"
+        case .magnolia: "Magnolia"
+        case .redwood: "Redwood"
+        case .bamboo: "Bamboo"
+        case .dogwood: "Dogwood"
         }
     }
 
     /// The order new subjects are given trees in. Oak stays for untagged sessions.
     static let subjectOrder: [TreeSpecies] = [
-        .pine, .cherry, .maple, .birch, .cypress, .willow, .palm, .apple, .lemon, .jacaranda, .baobab, .oak,
+        .pine, .cherry, .maple, .birch, .cypress, .willow, .palm, .apple, .lemon, .jacaranda, .baobab,
+        .ginkgo, .olive, .magnolia, .redwood, .bamboo, .dogwood, .oak,
     ]
 }
 
@@ -110,6 +118,25 @@ enum TreeArt {
             drawPalm(c, R, TH, TW)
         case .baobab:
             drawBaobab(c, R, TH, TW)
+        case .ginkgo:
+            trunk(c, TW, TH)
+            roundCrown(c, R, TH, Color(hex: 0xC9A227), Color(hex: 0xE0B83A), Color(hex: 0xF2D35B))
+        case .olive:
+            trunk(c, TW, TH, color: 0x6E5A44)
+            roundCrown(c, R, TH, Color(hex: 0x6F8B5E), Color(hex: 0x86A274), Color(hex: 0x9DB88B))
+            dots(c, R, TH, Color(hex: 0x3E4A2A), size: 0.07)
+        case .magnolia:
+            trunk(c, TW, TH, color: 0x5A3A2A)
+            roundCrown(c, R, TH, Color(hex: 0x2F6B45), Color(hex: 0x3A7E52), Color(hex: 0x4C9363))
+            dots(c, R, TH, Color(hex: 0xF6E3EA), size: 0.15)
+        case .dogwood:
+            trunk(c, TW, TH, color: 0x4E3426)
+            roundCrown(c, R, TH, Color(hex: 0xE9D3DC), Color(hex: 0xF2E2E8), Color(hex: 0xFAF1F4))
+            dots(c, R, TH, Color(hex: 0xD47FA0), size: 0.06)
+        case .redwood:
+            drawRedwood(c, R, TH, TW)
+        case .bamboo:
+            drawBamboo(c, R, TH, TW)
         }
     }
 
@@ -258,6 +285,49 @@ enum TreeArt {
         c.fill(ellipse(-R * 0.6, y0, R * 0.7, R * 0.3), with: .color(Color(hex: 0x5E8C3A)))
         c.fill(ellipse(R * 0.6, y0, R * 0.7, R * 0.3), with: .color(Color(hex: 0x5E8C3A)))
         c.fill(ellipse(0, y0 - R * 0.22, R * 0.85, R * 0.34), with: .color(Color(hex: 0x6E9E45)))
+    }
+
+    private static func drawRedwood(_ c: GraphicsContext, _ R: CGFloat, _ TH: CGFloat, _ TW: CGFloat) {
+        let trunkHeight = TH * 1.8
+        c.fill(polygon([
+            CGPoint(x: -TW * 0.7, y: 1), CGPoint(x: TW * 0.7, y: 1),
+            CGPoint(x: TW * 0.3, y: -trunkHeight), CGPoint(x: -TW * 0.3, y: -trunkHeight),
+        ]), with: .color(Color(hex: 0x8B3A2B)))
+        let tiers: [(half: CGFloat, base: CGFloat, color: UInt32)] = [
+            (0.75, -TH * 1.2, 0x1E4D36),
+            (0.6, -TH * 1.2 - R * 0.7, 0x23573C),
+            (0.42, -TH * 1.2 - R * 1.4, 0x2E6A4A),
+        ]
+        for t in tiers {
+            c.fill(polygon([
+                CGPoint(x: -t.half * R, y: t.base),
+                CGPoint(x: t.half * R, y: t.base),
+                CGPoint(x: 0, y: t.base - R * 0.9),
+            ]), with: .color(Color(hex: t.color)))
+        }
+    }
+
+    private static func drawBamboo(_ c: GraphicsContext, _ R: CGFloat, _ TH: CGFloat, _ TW: CGFloat) {
+        let stalks: [(x: CGFloat, height: CGFloat, color: UInt32)] = [
+            (-0.38, 2.4, 0x6A9A38), (0.0, 3.0, 0x7FB045), (0.38, 2.1, 0x6A9A38),
+        ]
+        for s in stalks {
+            let x = s.x * R, h = s.height * R, w = TW * 0.7
+            c.fill(Path(roundedRect: CGRect(x: x - w / 2, y: -h, width: w, height: h + 1), cornerRadius: w * 0.4),
+                   with: .color(Color(hex: s.color)))
+            var y: CGFloat = -R * 0.45
+            while y > -h + R * 0.2 {
+                c.fill(Path(CGRect(x: x - w / 2, y: y, width: w, height: max(1, w * 0.15))),
+                       with: .color(Color(hex: 0x4E7A28)))
+                y -= R * 0.5
+            }
+            for (angle, dx) in [(-35.0, -1.0), (30.0, 1.0)] as [(Double, CGFloat)] {
+                var leaf = c
+                leaf.translateBy(x: x + dx * w * 0.3, y: -h + R * 0.25)
+                leaf.rotate(by: .degrees(angle + (dx < 0 ? 180 : 0)))
+                leaf.fill(ellipse(R * 0.32, 0, R * 0.32, R * 0.08), with: .color(Color(hex: 0x8FC25A)))
+            }
+        }
     }
 
     /// Bare skeleton for an abandoned session.

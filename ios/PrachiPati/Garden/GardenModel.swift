@@ -16,17 +16,20 @@ struct Tree: Codable, Identifiable, Hashable {
     var exam: String?
     var activity: String?
     var species: String?
+    var discipline: String?
 
     var isDead: Bool { dead ?? false }
     var treeSpecies: TreeSpecies { species.flatMap(TreeSpecies.init(rawValue:)) ?? .oak }
+    var nbeoDiscipline: NBEODiscipline? { discipline.flatMap(NBEODiscipline.init(rawValue:)) }
     var date: Date { Date(timeIntervalSince1970: Double(id) / 1000) }
     var studyActivity: StudyActivity? { activity.flatMap(StudyActivity.init(rawValue:)) }
 
-    static func now(minutes: Int, dead: Bool = false, tag: StudyTag? = nil, activity: StudyActivity? = nil) -> Tree {
+    static func now(minutes: Int, dead: Bool = false, tag: StudyTag? = nil, activity: StudyActivity? = nil,
+                    discipline: NBEODiscipline? = nil) -> Tree {
         Tree(
             id: Int64(Date().timeIntervalSince1970 * 1000), minutes: minutes, dead: dead ? true : nil,
             subjectID: tag?.subjectID, subject: tag?.subject, exam: tag?.exam, activity: activity?.rawValue,
-            species: tag?.species
+            species: tag?.species, discipline: tag == nil ? nil : discipline?.rawValue
         )
     }
 }
@@ -91,6 +94,10 @@ final class GardenModel {
     var activity: StudyActivity? {
         didSet { UserDefaults.standard.set(activity?.rawValue, forKey: Keys.activity) }
     }
+    /// NBEO discipline for this session (Part I: Anatomy, Optics, …).
+    var discipline: NBEODiscipline? {
+        didSet { UserDefaults.standard.set(discipline?.rawValue, forKey: Keys.discipline) }
+    }
     /// The kind of tree this session grows (each subject has its own).
     var currentSpecies: TreeSpecies { studyTag?.species.flatMap(TreeSpecies.init(rawValue:)) ?? .oak }
 
@@ -113,6 +120,7 @@ final class GardenModel {
         static let session = "garden_active_session"
         static let studyTag = "garden_study_tag"
         static let activity = "garden_study_activity"
+        static let discipline = "garden_study_discipline"
     }
 
     private struct ActiveSession: Codable { var endAt: Date; var totalSeconds: Int }
@@ -125,6 +133,7 @@ final class GardenModel {
             studyTag = try? JSONDecoder().decode(StudyTag.self, from: data)
         }
         activity = UserDefaults.standard.string(forKey: Keys.activity).flatMap(StudyActivity.init(rawValue:))
+        discipline = UserDefaults.standard.string(forKey: Keys.discipline).flatMap(NBEODiscipline.init(rawValue:))
         restoreSession()
         _ = LockObserver.shared
     }
@@ -222,7 +231,7 @@ final class GardenModel {
     private func complete() {
         let minutes = sessionMinutes
         let ordinal = forest.filter { !$0.isDead && $0.date >= NYC.startOfToday() }.count + 1
-        append(Tree.now(minutes: minutes, tag: studyTag, activity: activity))
+        append(Tree.now(minutes: minutes, tag: studyTag, activity: activity, discipline: discipline))
         API.notify("tree-planted", minutes: minutes, ordinal: ordinal, subject: studyTag?.subject)
         finishSession(as: .complete)
         Haptics.success()
@@ -232,7 +241,7 @@ final class GardenModel {
         diedAfter = max(0, elapsed)
         let minutes = Int((Double(diedAfter) / 60).rounded())
         let ordinal = forest.filter { $0.isDead && $0.date >= NYC.startOfToday() }.count + 1
-        append(Tree.now(minutes: minutes, dead: true, tag: studyTag, activity: activity))
+        append(Tree.now(minutes: minutes, dead: true, tag: studyTag, activity: activity, discipline: discipline))
         API.notify("tree-died", minutes: minutes, ordinal: ordinal, subject: studyTag?.subject)
         Notifications.cancelGrown()
         finishSession(as: .dead)

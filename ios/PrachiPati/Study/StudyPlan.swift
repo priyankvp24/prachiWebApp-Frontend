@@ -35,9 +35,10 @@ enum StudyActivity: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// NBEO exams, each with a starter subject list. The lists are sensible
-/// groupings to get going — not NBEO's official content outline — and every
-/// subject can be renamed, removed or added to match the current blueprint.
+/// NBEO exams. Part I ABS follows NBEO's official content matrix (the 17
+/// condition areas, see NBEOBlueprint). The other exams use starter lists —
+/// sensible groupings, not NBEO's official outlines — until their outlines
+/// are added; every subject can be renamed, removed or added.
 enum ExamPreset: String, Codable, CaseIterable, Identifiable {
     case partI, partII, tmod, partIII, custom
     var id: String { rawValue }
@@ -52,6 +53,9 @@ enum ExamPreset: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// True when the subjects come from NBEO's published content outline.
+    var isOfficial: Bool { self == .partI }
+
     var fullName: String {
         switch self {
         case .partI: "Applied Basic Science"
@@ -65,11 +69,7 @@ enum ExamPreset: String, Codable, CaseIterable, Identifiable {
     var starterSubjects: [String] {
         switch self {
         case .partI:
-            [
-                "General & Neuroanatomy", "Ocular Anatomy", "Ocular Physiology", "Biochemistry",
-                "Microbiology & Immunology", "Pathology", "Pharmacology", "Geometric & Physical Optics",
-                "Ophthalmic Optics", "Visual Perception & Psychophysics", "Binocular Vision & Ocular Motility",
-            ]
+            NBEOBlueprint.partI.map(\.name)
         case .partII:
             [
                 "Anterior Segment & Cornea", "Posterior Segment & Retina", "Glaucoma", "Neuro-ophthalmology",
@@ -119,6 +119,11 @@ struct StudyTag: Codable, Equatable {
     var species: String?
 }
 
+extension StudySubject {
+    /// The NBEO content-matrix row this subject is, for Part I subjects.
+    var nbeo: NBEOCondition? { NBEOBlueprint.condition(forSubjectID: id) }
+}
+
 @Observable
 final class StudyPlan {
     var exam: ExamPreset = .partI { didSet { save() } }
@@ -160,7 +165,13 @@ final class StudyPlan {
     }
 
     static func starter(for exam: ExamPreset) -> [StudySubject] {
-        exam.starterSubjects.enumerated().map { i, name in
+        if exam == .partI {
+            return NBEOBlueprint.partI.enumerated().map { i, c in
+                StudySubject(id: NBEOBlueprint.subjectID(c), name: c.name, weeklyGoal: 0,
+                             species: TreeSpecies.subjectOrder[i % TreeSpecies.subjectOrder.count])
+            }
+        }
+        return exam.starterSubjects.enumerated().map { i, name in
             StudySubject(id: slug(exam, name), name: name, weeklyGoal: 0,
                          species: TreeSpecies.subjectOrder[i % TreeSpecies.subjectOrder.count])
         }
@@ -198,6 +209,21 @@ final class StudyPlan {
     func setSpecies(_ id: String, _ species: TreeSpecies) {
         guard let i = subjects.firstIndex(where: { $0.id == id }) else { return }
         subjects[i].species = species
+    }
+
+    /// Splits a weekly total across subjects. Part I uses NBEO's item weights
+    /// (midpoint of each condition area's range); other exams split evenly.
+    /// Goals are rounded to 15 minutes.
+    func distributeGoals(totalMinutes: Int) {
+        guard !subjects.isEmpty else { return }
+        let weights: [Double] = subjects.map { $0.nbeo?.midpointItems ?? 0 }
+        let sum = weights.reduce(0, +)
+        subjects = subjects.enumerated().map { i, s in
+            var s = s
+            let share = sum > 0 ? weights[i] / sum : 1 / Double(subjects.count)
+            s.weeklyGoal = Int((Double(totalMinutes) * share / 15).rounded()) * 15
+            return s
+        }
     }
 
     func remove(at offsets: IndexSet) { subjects.remove(atOffsets: offsets) }

@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Garden chip + countdown
 
-/// "Studying: Glaucoma · Questions" — tap to choose what this session is for.
+/// "Glaucoma · Pharmacology" — tap to choose what this session is for.
 struct StudyChip: View {
     @Environment(GardenModel.self) private var garden
     @State private var picking = false
@@ -13,12 +13,12 @@ struct StudyChip: View {
             picking = true
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: garden.activity?.icon ?? "book.closed")
+                Image(systemName: garden.discipline?.icon ?? garden.activity?.icon ?? "book.closed")
                     .font(.system(size: 13))
                 if let tag = garden.studyTag {
                     Text(tag.subject).fontWeight(.semibold)
-                    if let activity = garden.activity {
-                        Text("· \(activity.short)").opacity(0.8)
+                    if let detail = garden.discipline?.short ?? garden.activity?.short {
+                        Text("· \(detail)").opacity(0.8)
                     }
                 } else {
                     Text("What are you studying?")
@@ -39,7 +39,7 @@ struct StudyChip: View {
     }
 }
 
-/// "Part II · PAM — 42 days to go". Tap to open the study plan.
+/// "NBEO Part I · ABS · 42 days to go". Tap to open the study plan.
 struct ExamCountdownPill: View {
     @Environment(StudyPlan.self) private var plan
     @State private var showPlan = false
@@ -80,59 +80,73 @@ struct SubjectPickerSheet: View {
     @Environment(StudyPlan.self) private var plan
     @Environment(\.dismiss) private var dismiss
 
+    private var selectedSubject: StudySubject? {
+        guard let id = garden.studyTag?.subjectID else { return nil }
+        return plan.subjects.first { $0.id == id }
+    }
+
     var body: some View {
         let week = StudyPlan.minutesBySubject(garden.forest, since: StudyPlan.weekStart())
 
         NavigationStack {
             List {
                 Section {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        ForEach(StudyActivity.allCases) { a in
-                            let on = garden.activity == a
-                            Button {
-                                Haptics.tick()
-                                garden.activity = on ? nil : a
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: a.icon).font(.system(size: 13))
-                                    Text(a.label).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-                                    Spacer(minLength: 0)
-                                }
-                                .foregroundStyle(on ? Theme.wine1 : Theme.ink)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(on ? Theme.ink : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    subjectRow(nil, week: week)
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+
+                if plan.exam.isOfficial {
+                    ForEach(NBEOGroup.allCases, id: \.self) { group in
+                        let subjects = plan.subjects.filter { $0.nbeo?.group == group }
+                        if !subjects.isEmpty {
+                            Section {
+                                ForEach(subjects) { subjectRow($0, week: week) }
+                            } header: {
+                                Text("\(group.short) · \(group.items) items")
                             }
-                            .buttonStyle(.plain)
+                            .listRowBackground(Color.white.opacity(0.06))
                         }
+                    }
+                    let others = plan.subjects.filter { $0.nbeo == nil }
+                    if !others.isEmpty {
+                        Section("Other") { ForEach(others) { subjectRow($0, week: week) } }
+                            .listRowBackground(Color.white.opacity(0.06))
+                    }
+                } else {
+                    Section("NBEO \(plan.exam.title)") {
+                        ForEach(plan.subjects) { subjectRow($0, week: week) }
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
+                }
+
+                if let condition = selectedSubject?.nbeo, condition.disciplines.count > 1 {
+                    Section {
+                        chips(condition.disciplines, selected: garden.discipline, label: \.short, icon: \.icon) {
+                            garden.discipline = garden.discipline == $0 ? nil : $0
+                        }
+                    } header: {
+                        Text("Discipline")
+                    } footer: {
+                        Text("The disciplines NBEO tests for \(condition.name).")
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                } header: {
-                    Text("How are you studying?")
                 }
 
                 Section {
-                    row(title: "No subject", subtitle: "Just focus · grows an oak", species: .oak, selected: garden.studyTag == nil) {
-                        garden.studyTag = nil
-                    }
-                    ForEach(plan.subjects) { s in
-                        let minutes = week[s.id] ?? 0
-                        let subtitle = s.weeklyGoal > 0
-                            ? "\(formatMinutes(minutes)) of \(formatMinutes(s.weeklyGoal)) this week"
-                            : (minutes > 0 ? "\(formatMinutes(minutes)) this week" : "Not studied this week")
-                        row(title: s.name, subtitle: subtitle, species: s.species, selected: garden.studyTag?.subjectID == s.id) {
-                            garden.studyTag = plan.tag(for: s)
-                        }
+                    chips(StudyActivity.allCases, selected: garden.activity, label: \.label, icon: \.icon) {
+                        garden.activity = garden.activity == $0 ? nil : $0
                     }
                 } header: {
-                    Text("NBEO \(plan.exam.title)")
+                    Text("How are you studying?")
                 } footer: {
-                    NavigationLink("Edit subjects, goals and test date") { StudyPlanView(showsDone: false) }
+                    NavigationLink("Edit goals, trees and test date") { StudyPlanView(showsDone: false) }
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Theme.rose)
                         .padding(.top, 8)
                 }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
             .scrollContentBackground(.hidden)
             .background(Theme.wine1)
@@ -142,19 +156,51 @@ struct SubjectPickerSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 
-    private func row(title: String, subtitle: String, species: TreeSpecies, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.tick()
-            action()
+    private func select(_ subject: StudySubject?) {
+        Haptics.tick()
+        guard let subject else {
+            garden.studyTag = nil
+            garden.discipline = nil
+            return
+        }
+        garden.studyTag = plan.tag(for: subject)
+        if let condition = subject.nbeo {
+            if condition.disciplines.count == 1 {
+                garden.discipline = condition.disciplines[0]
+            } else if let d = garden.discipline, !condition.disciplines.contains(d) {
+                garden.discipline = nil
+            }
+        } else {
+            garden.discipline = nil
+        }
+    }
+
+    private func subjectRow(_ subject: StudySubject?, week: [String: Int]) -> some View {
+        let selected = subject == nil ? garden.studyTag == nil : garden.studyTag?.subjectID == subject?.id
+        let minutes = subject.map { week[$0.id] ?? 0 } ?? 0
+        let subtitle: String = {
+            guard let s = subject else { return "Just focus · grows an oak" }
+            var parts: [String] = []
+            if let c = s.nbeo { parts.append("\(c.items.lowerBound)–\(c.items.upperBound) items") }
+            if s.weeklyGoal > 0 {
+                parts.append("\(formatMinutes(minutes)) of \(formatMinutes(s.weeklyGoal)) this week")
+            } else {
+                parts.append(minutes > 0 ? "\(formatMinutes(minutes)) this week" : "not studied this week")
+            }
+            return parts.joined(separator: " · ")
+        }()
+
+        return Button {
+            select(subject)
         } label: {
             HStack(spacing: 12) {
-                SpeciesThumb(species: species)
+                SpeciesThumb(species: subject?.species ?? .oak)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 16)).foregroundStyle(Theme.ink)
+                    Text(subject?.name ?? "No subject").font(.system(size: 16)).foregroundStyle(Theme.ink)
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.ink3)
                 }
                 Spacer()
@@ -165,7 +211,31 @@ struct SubjectPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(Color.white.opacity(0.06))
+    }
+
+    private func chips<T: Identifiable & Equatable>(
+        _ items: [T], selected: T?, label: KeyPath<T, String>, icon: KeyPath<T, String>, toggle: @escaping (T) -> Void
+    ) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            ForEach(items) { item in
+                let on = selected == item
+                Button {
+                    Haptics.tick()
+                    toggle(item)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: item[keyPath: icon]).font(.system(size: 13))
+                        Text(item[keyPath: label]).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(on ? Theme.wine1 : Theme.ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(on ? Theme.ink : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
 
@@ -182,93 +252,27 @@ struct StudyPlanView: View {
     @State private var renaming: StudySubject?
     @State private var renameText = ""
     @State private var confirmReset = false
+    @State private var weeklyHours = 15
 
     var body: some View {
-        @Bindable var plan = plan
         let week = StudyPlan.minutesBySubject(garden.forest, since: StudyPlan.weekStart())
         let last = StudyPlan.lastStudied(garden.forest)
         let weekAgo = Date().addingTimeInterval(-7 * 86_400)
         let stale = plan.subjects.filter { (last[$0.id] ?? .distantPast) < weekAgo }
+        let official = plan.exam.isOfficial
 
         List {
-            // Exam + date
-            Section {
-                Menu {
-                    ForEach(ExamPreset.allCases) { e in
-                        Button {
-                            if e != plan.exam { pendingExam = e }
-                        } label: {
-                            if e == plan.exam { Label(e.title, systemImage: "checkmark") } else { Text(e.title) }
-                        }
-                    }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("NBEO \(plan.exam.title)").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                            Text(plan.exam.fullName).font(.system(size: 13)).foregroundStyle(Theme.ink3)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                    }
-                }
+            examSection
+            weekSection(week)
 
-                Toggle(isOn: Binding(
-                    get: { plan.examDate != nil },
-                    set: { plan.examDate = $0 ? (plan.examDate ?? Date().addingTimeInterval(60 * 86_400)) : nil }
-                )) {
-                    Text("Test date").foregroundStyle(Theme.ink)
-                }
-                .tint(Theme.rose)
-
-                if plan.examDate != nil {
-                    DatePicker("Date", selection: Binding(
-                        get: { plan.examDate ?? Date() },
-                        set: { plan.examDate = $0 }
-                    ), in: Date()..., displayedComponents: .date)
-                    .foregroundStyle(Theme.ink)
-                    if let days = plan.daysToExam, days >= 0 {
-                        Text(days == 0 ? "It’s exam day. You’ve got this." : "\(days) day\(days == 1 ? "" : "s") to go")
-                            .font(.display(22))
-                            .foregroundStyle(Theme.rose)
-                    }
-                }
-            } header: {
-                Text("Exam")
-            }
-            .listRowBackground(Color.white.opacity(0.06))
-
-            // This week
-            Section {
-                ForEach(plan.subjects) { s in
-                    WeeklyMeterRow(name: s.name, minutes: week[s.id] ?? 0, goal: s.weeklyGoal)
-                }
-                let total = plan.subjects.reduce(0) { $0 + (week[$1.id] ?? 0) }
-                HStack {
-                    Text("Total").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Text(plan.weeklyGoalTotal > 0
-                         ? "\(formatMinutes(total)) of \(formatMinutes(plan.weeklyGoalTotal))"
-                         : formatMinutes(total))
-                        .font(.system(size: 15, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink)
-                }
-            } header: {
-                Text("This week")
-            } footer: {
-                Text("Weeks start on Monday (New York time). Withered sessions still count as study time.")
-            }
-            .listRowBackground(Color.white.opacity(0.06))
-
-            // Needs attention
             if !stale.isEmpty {
                 Section {
                     ForEach(stale) { s in
-                        HStack {
-                            Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.rose)
-                            Text(s.name).foregroundStyle(Theme.ink)
+                        HStack(spacing: 10) {
+                            SpeciesThumb(species: s.species, size: 30)
+                            Text(s.name).foregroundStyle(Theme.ink).lineLimit(1)
                             Spacer()
-                            Text(last[s.id].map { "last \($0.formatted(.relative(presentation: .named)))" } ?? "not yet studied")
+                            Text(last[s.id].map { $0.formatted(.relative(presentation: .named)) } ?? "not yet")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.ink3)
                         }
@@ -279,63 +283,74 @@ struct StudyPlanView: View {
                 .listRowBackground(Color.white.opacity(0.06))
             }
 
-            // Subjects + goals
-            Section {
-                ForEach(plan.subjects) { s in
-                    HStack(spacing: 12) {
-                        Menu {
-                            ForEach(TreeSpecies.allCases) { sp in
-                                Button {
-                                    plan.setSpecies(s.id, sp)
-                                } label: {
-                                    if sp == s.species { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
-                                }
-                            }
-                        } label: {
-                            SpeciesThumb(species: s.species)
-                        }
-                        .accessibilityLabel("Tree for \(s.name): \(s.species.name). Change tree")
-                        Button {
-                            renameText = s.name
-                            renaming = s
-                        } label: {
-                            Text(s.name).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
-                        }
-                        .buttonStyle(.plain)
-                        Spacer()
-                        Stepper(value: Binding(
-                            get: { s.weeklyGoal },
-                            set: { plan.setGoal(s.id, minutes: $0) }
-                        ), in: 0...(20 * 60), step: 30) {
-                            Text(s.weeklyGoal == 0 ? "No goal" : "\(formatMinutes(s.weeklyGoal))/wk")
-                                .font(.system(size: 13))
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.ink2)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                        .fixedSize()
+            if official {
+                Section {
+                    Stepper(value: $weeklyHours, in: 1...80) {
+                        Text("\(weeklyHours) hours a week").foregroundStyle(Theme.ink)
                     }
+                    Button("Set goals from NBEO weights") {
+                        plan.distributeGoals(totalMinutes: weeklyHours * 60)
+                        Haptics.success()
+                    }
+                    .foregroundStyle(Theme.rose)
+                } header: {
+                    Text("Weekly goals")
+                } footer: {
+                    Text("Splits your weekly hours across the 17 areas in proportion to NBEO’s item counts (the middle of each range). Fine-tune any goal below.")
                 }
-                .onDelete { plan.remove(at: $0) }
-                .onMove { plan.move(from: $0, to: $1) }
+                .listRowBackground(Color.white.opacity(0.06))
 
-                HStack {
-                    TextField("Add a subject", text: $newSubject)
-                        .foregroundStyle(Theme.ink)
-                        .submitLabel(.done)
-                        .onSubmit(addSubject)
-                    Button("Add", action: addSubject)
-                        .disabled(newSubject.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .foregroundStyle(Theme.rose)
+                ForEach(NBEOGroup.allCases, id: \.self) { group in
+                    Section {
+                        ForEach(plan.subjects.filter { $0.nbeo?.group == group }) { subjectEditRow($0) }
+                    } header: {
+                        Text("\(group.name) · \(group.items) items")
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
                 }
 
-                Button("Reset to the starter list", role: .destructive) { confirmReset = true }
-            } header: {
-                Text("Subjects & weekly goals")
-            } footer: {
-                Text("A starting point, not NBEO’s official outline — rename, reorder or add subjects to match the current blueprint. Tap a tree to change it, a name to rename it; swipe to delete.")
+                Section {
+                    ForEach(NBEODiscipline.allCases) { d in
+                        HStack(spacing: 10) {
+                            Image(systemName: d.icon).foregroundStyle(Theme.rose).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.name).foregroundStyle(Theme.ink)
+                                if let detail = d.detail { Text(detail).font(.system(size: 12)).foregroundStyle(Theme.ink3) }
+                            }
+                            Spacer()
+                            Text("\(d.percent.lowerBound)–\(d.percent.upperBound)%")
+                                .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(Theme.ink2)
+                        }
+                    }
+                    Button("Restore the 17 NBEO areas", role: .destructive) { confirmReset = true }
+                } header: {
+                    Text("Disciplines")
+                } footer: {
+                    Text("Matches the \(NBEOBlueprint.partISource): 350 scored items (370 with 20 pre-test items). Emergencies / Trauma items are embedded within the other health areas.")
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+            } else {
+                Section {
+                    ForEach(plan.subjects) { subjectEditRow($0) }
+                        .onDelete { plan.remove(at: $0) }
+                        .onMove { plan.move(from: $0, to: $1) }
+                    HStack {
+                        TextField("Add a subject", text: $newSubject)
+                            .foregroundStyle(Theme.ink)
+                            .submitLabel(.done)
+                            .onSubmit(addSubject)
+                        Button("Add", action: addSubject)
+                            .disabled(newSubject.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .foregroundStyle(Theme.rose)
+                    }
+                    Button("Reset to the starter list", role: .destructive) { confirmReset = true }
+                } header: {
+                    Text("Subjects & weekly goals")
+                } footer: {
+                    Text("A starting point, not NBEO’s official outline. Share the official \(plan.exam.title) content outline to match it exactly. Tap a tree to change it, a name to rename it; swipe to delete.")
+                }
+                .listRowBackground(Color.white.opacity(0.06))
             }
-            .listRowBackground(Color.white.opacity(0.06))
         }
         .scrollContentBackground(.hidden)
         .background(WineBackground())
@@ -345,14 +360,20 @@ struct StudyPlanView: View {
             if showsDone {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            ToolbarItem(placement: .primaryAction) { EditButton() }
+            if !official {
+                ToolbarItem(placement: .primaryAction) { EditButton() }
+            }
+        }
+        .onAppear {
+            let total = plan.weeklyGoalTotal
+            if total > 0 { weeklyHours = max(1, Int((Double(total) / 60).rounded())) }
         }
         .confirmationDialog(
             "Switch to \(pendingExam?.title ?? "")?",
             isPresented: Binding(get: { pendingExam != nil }, set: { if !$0 { pendingExam = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Use the \(pendingExam?.title ?? "") subject list") {
+            Button("Use the \(pendingExam?.title ?? "") subjects") {
                 if let e = pendingExam { plan.switchExam(to: e, replaceSubjects: true) }
                 pendingExam = nil
             }
@@ -363,8 +384,11 @@ struct StudyPlanView: View {
         } message: {
             Text("Past sessions keep their subjects either way.")
         }
-        .confirmationDialog("Replace your subjects with the starter list?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Reset subjects and goals", role: .destructive) { plan.resetSubjects() }
+        .confirmationDialog(official ? "Restore the 17 NBEO areas?" : "Replace your subjects with the starter list?",
+                            isPresented: $confirmReset, titleVisibility: .visible) {
+            Button(official ? "Restore areas and clear goals" : "Reset subjects and goals", role: .destructive) {
+                plan.resetSubjects()
+            }
         } message: {
             Text("Past sessions keep their subjects.")
         }
@@ -375,6 +399,128 @@ struct StudyPlanView: View {
                 renaming = nil
             }
             Button("Cancel", role: .cancel) { renaming = nil }
+        }
+    }
+
+    // MARK: Sections
+
+    private var examSection: some View {
+        Section {
+            Menu {
+                ForEach(ExamPreset.allCases) { e in
+                    Button {
+                        if e != plan.exam { pendingExam = e }
+                    } label: {
+                        if e == plan.exam { Label(e.title, systemImage: "checkmark") } else { Text(e.title) }
+                    }
+                }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NBEO \(plan.exam.title)").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                        Text(plan.exam.fullName).font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                }
+            }
+
+            Toggle(isOn: Binding(
+                get: { plan.examDate != nil },
+                set: { plan.examDate = $0 ? (plan.examDate ?? Date().addingTimeInterval(60 * 86_400)) : nil }
+            )) {
+                Text("Test date").foregroundStyle(Theme.ink)
+            }
+            .tint(Theme.rose)
+
+            if plan.examDate != nil {
+                DatePicker("Date", selection: Binding(
+                    get: { plan.examDate ?? Date() },
+                    set: { plan.examDate = $0 }
+                ), in: Date()..., displayedComponents: .date)
+                .foregroundStyle(Theme.ink)
+                if let days = plan.daysToExam, days >= 0 {
+                    Text(days == 0 ? "It’s exam day. You’ve got this." : "\(days) day\(days == 1 ? "" : "s") to go")
+                        .font(.display(22))
+                        .foregroundStyle(Theme.rose)
+                }
+            }
+        } header: {
+            Text("Exam")
+        }
+        .listRowBackground(Color.white.opacity(0.06))
+    }
+
+    private func weekSection(_ week: [String: Int]) -> some View {
+        Section {
+            ForEach(plan.subjects) { s in
+                WeeklyMeterRow(name: s.name, minutes: week[s.id] ?? 0, goal: s.weeklyGoal)
+            }
+            let total = plan.subjects.reduce(0) { $0 + (week[$1.id] ?? 0) }
+            HStack {
+                Text("Total").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Text(plan.weeklyGoalTotal > 0
+                     ? "\(formatMinutes(total)) of \(formatMinutes(plan.weeklyGoalTotal))"
+                     : formatMinutes(total))
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
+            }
+        } header: {
+            Text("This week")
+        } footer: {
+            Text("Weeks start on Monday (New York time). Withered sessions still count as study time.")
+        }
+        .listRowBackground(Color.white.opacity(0.06))
+    }
+
+    private func subjectEditRow(_ s: StudySubject) -> some View {
+        HStack(spacing: 12) {
+            Menu {
+                ForEach(TreeSpecies.allCases) { sp in
+                    Button {
+                        plan.setSpecies(s.id, sp)
+                    } label: {
+                        if sp == s.species { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
+                    }
+                }
+            } label: {
+                SpeciesThumb(species: s.species)
+            }
+            .accessibilityLabel("Tree for \(s.name): \(s.species.name). Change tree")
+
+            VStack(alignment: .leading, spacing: 2) {
+                if s.nbeo == nil {
+                    Button {
+                        renameText = s.name
+                        renaming = s
+                    } label: {
+                        Text(s.name).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(s.name).foregroundStyle(Theme.ink)
+                }
+                if let c = s.nbeo {
+                    Text("\(c.items.lowerBound)–\(c.items.upperBound) items · \(s.species.name)")
+                        .font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                } else {
+                    Text(s.species.name).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                }
+            }
+            Spacer(minLength: 8)
+            Stepper(value: Binding(
+                get: { s.weeklyGoal },
+                set: { plan.setGoal(s.id, minutes: $0) }
+            ), in: 0...(20 * 60), step: 15) {
+                Text(s.weeklyGoal == 0 ? "No goal" : "\(formatMinutes(s.weeklyGoal))/wk")
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink2)
+                    .frame(minWidth: 62, alignment: .trailing)
+            }
+            .fixedSize()
         }
     }
 

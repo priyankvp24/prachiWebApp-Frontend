@@ -57,6 +57,23 @@ Repeat steps 3–6 for the second iPhone.
 The lock-screen check relies on an iOS signal Apple doesn't document. That's
 fine for personal installs, but it could be flagged in an App Store review.
 
+## NBEO board prep
+
+- **Part I ABS follows NBEO's official content matrix (April 30, 2026):**
+  the 17 condition areas in their two groups (Refractive Status / Sensory /
+  Oculomotor, 122 items; Normal Health / Disease / Trauma, 228 items), each
+  with its item range, and the five disciplines with their percentages.
+  Source: `ios/PrachiPati/Study/NBEOBlueprint.swift`.
+- Before planting, choose the area, the discipline (only the ones NBEO tests
+  for that area) and how you're studying.
+- Each area grows its own kind of tree (18 species; change them in the study
+  plan). Untagged sessions grow oaks.
+- The study plan can set weekly goals from NBEO's item weights.
+- Stats → Board prep compares your share of study time per area and per
+  discipline with NBEO's share of the exam, and flags areas below range.
+- Part II, TMOD and Part III still use starter lists until their official
+  outlines are added.
+
 ## Project layout
 
 ```
@@ -68,7 +85,8 @@ ios/
     Home/       Portrait, emoji strip, rotating photo grid
     Stats/      Focus statistics: calculations (FocusStats) and charts (StatsView)
     Gallery/    iCloud shared album: connect, refresh, browse
-    More/       To-Do / Schedule / Links placeholders, forest import/export
+    More/       To-Do / Schedule / Links placeholders, forest import/export, clear data
+    Study/      NBEO blueprint, study plan, subject picker
     Shared/     Theme, API client, full-screen photo viewer
     Assets.xcassets
 ```

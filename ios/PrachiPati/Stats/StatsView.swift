@@ -1245,7 +1245,12 @@ private enum BoardPrep {
         let species: TreeSpecies
         let minutes: Int
         let sessions: Int
+        /// NBEO's share of the exam for this area (Part I), as a range of fractions.
+        var exam: ClosedRange<Double>? = nil
     }
+
+    /// Minimum tagged time before comparing her split with NBEO's.
+    static let enoughMinutes = 60
 
     static func subjects(_ trees: [Tree], _ plan: StudyPlan) -> [Row] {
         var minutes: [String: Int] = [:], sessions: [String: Int] = [:], names: [String: String] = [:]
@@ -1257,9 +1262,34 @@ private enum BoardPrep {
             names[id] = plan.name(for: t) ?? t.subject ?? "Subject"
             species[id] = plan.subjects.first(where: { $0.id == id })?.species ?? t.treeSpecies
         }
+
+        if plan.exam.isOfficial {
+            // Every NBEO area, in the matrix's order, studied or not
+            var rows = plan.subjects.compactMap { s -> Row? in
+                guard let c = s.nbeo else { return nil }
+                let total = Double(NBEOBlueprint.partIScoredItems)
+                return Row(id: s.id, name: s.name, species: s.species, minutes: minutes[s.id] ?? 0,
+                           sessions: sessions[s.id] ?? 0,
+                           exam: Double(c.items.lowerBound) / total...Double(c.items.upperBound) / total)
+            }
+            // Anything else she tagged (older subjects, other exams)
+            let known = Set(rows.map(\.id))
+            rows += minutes.keys.filter { !known.contains($0) }.map {
+                Row(id: $0, name: names[$0] ?? "Subject", species: species[$0] ?? .oak,
+                    minutes: minutes[$0] ?? 0, sessions: sessions[$0] ?? 0)
+            }
+            return rows
+        }
+
         return minutes.map { Row(id: $0.key, name: names[$0.key] ?? "Subject", species: species[$0.key] ?? .oak,
                                  minutes: $0.value, sessions: sessions[$0.key] ?? 0) }
             .sorted { $0.minutes > $1.minutes }
+    }
+
+    static func disciplines(_ trees: [Tree]) -> [(discipline: NBEODiscipline, minutes: Int)] {
+        NBEODiscipline.allCases.map { d in
+            (discipline: d, minutes: trees.filter { $0.nbeoDiscipline == d }.reduce(0) { $0 + $1.minutes })
+        }
     }
 
     static func activities(_ trees: [Tree]) -> [(activity: StudyActivity, minutes: Int)] {
@@ -1270,10 +1300,27 @@ private enum BoardPrep {
         .sorted { $0.minutes > $1.minutes }
     }
 
+    static func percent(_ x: Double) -> String { "\(Int((x * 100).rounded()))%" }
+
     static func title(_ trees: [Tree], _ plan: StudyPlan) -> String {
-        guard let top = subjects(trees, plan).first else {
-            return "Pick a subject before planting, and your NBEO prep maps itself here."
+        let rows = subjects(trees, plan)
+        let tagged = rows.reduce(0) { $0 + $1.minutes }
+        guard tagged > 0 else { return "Pick a subject before planting, and your NBEO prep maps itself here." }
+
+        if plan.exam.isOfficial, tagged >= enoughMinutes {
+            // The area furthest below its NBEO share
+            let gaps = rows.compactMap { r -> (Row, Double)? in
+                guard let exam = r.exam else { return nil }
+                return (r, exam.lowerBound - Double(r.minutes) / Double(tagged))
+            }
+            if let worst = gaps.max(by: { $0.1 < $1.1 }), worst.1 > 0, let exam = worst.0.exam {
+                let row = worst.0
+                let mid = (exam.lowerBound + exam.upperBound) / 2
+                return "\(row.name) needs more time: about \(percent(mid)) of the exam, \(percent(Double(row.minutes) / Double(tagged))) of your study."
+            }
+            return "Your study time is in step with NBEO’s weighting. Beautifully balanced."
         }
+        guard let top = rows.max(by: { $0.minutes < $1.minutes }) else { return "Your NBEO prep, mapped." }
         return "Most of your study went to \(top.name)."
     }
 }
@@ -1285,72 +1332,39 @@ private struct BoardPrepCard: View {
 
     var body: some View {
         let rows = BoardPrep.subjects(trees, plan)
+        let tagged = rows.reduce(0) { $0 + $1.minutes }
+        let official = plan.exam.isOfficial
+        let disciplines = BoardPrep.disciplines(trees)
+        let disciplineTotal = disciplines.reduce(0) { $0 + $1.minutes }
         let activities = BoardPrep.activities(trees)
         let untagged = trees.filter { $0.subjectID == nil }.reduce(0) { $0 + $1.minutes }
-        let maxMinutes = max(rows.first?.minutes ?? 1, 1)
-        let maxActivity = max(activities.first?.minutes ?? 1, 1)
+        let share: (Int) -> Double = { tagged == 0 ? 0 : Double($0) / Double(tagged) }
 
         ChartCard(
             title: "NBEO \(plan.exam.title)",
-            subtitle: plan.daysToExam.map { $0 >= 0 ? "\($0) day\($0 == 1 ? "" : "s") to go · minutes by subject" : "Minutes by subject" }
-                ?? "Minutes by subject",
-            rows: rows.map { DataRow(label: $0.name, value: "\(formatMinutes($0.minutes)) · \($0.sessions) session\($0.sessions == 1 ? "" : "s")") }
-                + activities.map { DataRow(label: $0.activity.label, value: formatMinutes($0.minutes)) }
-                + (untagged > 0 ? [DataRow(label: "No subject", value: formatMinutes(untagged))] : [])
+            subtitle: plan.daysToExam.map { $0 >= 0 ? "\($0) day\($0 == 1 ? "" : "s") to go" : "Your study, by area" }
+                ?? (official ? "Your study vs the exam’s weighting" : "Minutes by subject"),
+            rows: dataRows(rows: rows, tagged: tagged, official: official, disciplines: disciplines,
+                           activities: activities, untagged: untagged)
         ) {
-            VStack(alignment: .leading, spacing: 18) {
-                if rows.isEmpty {
-                    Text("Tap “What are you studying?” above the Garden dial to tag a session. Each subject grows its own kind of tree.")
+            VStack(alignment: .leading, spacing: 20) {
+                if tagged == 0 {
+                    Text("Tap “What are you studying?” above the Garden dial to tag a session. Each area grows its own kind of tree.")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.ink2)
-                } else {
-                    // Ranked bars, one hue; the tree beside each name is that subject's tree.
-                    VStack(spacing: 10) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                            HStack(spacing: 10) {
-                                SpeciesThumb(species: r.species, size: 30)
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack {
-                                        Text(r.name).font(.system(size: 14)).foregroundStyle(Theme.ink).lineLimit(1)
-                                        Spacer()
-                                        Text(formatMinutes(r.minutes)).font(.system(size: 13, weight: .medium))
-                                            .monospacedDigit().foregroundStyle(Theme.ink2)
-                                    }
-                                    GeometryReader { geo in
-                                        Capsule()
-                                            .fill(i == 0 ? StatsColors.grown : StatsColors.grown.opacity(0.55))
-                                            .frame(width: max(6, geo.size.width * CGFloat(r.minutes) / CGFloat(maxMinutes) * (grown ? 1 : 0.02)))
-                                            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9).delay(Double(i) * 0.05), value: grown)
-                                    }
-                                    .frame(height: 8)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
+                }
+
+                if official {
+                    areaComparison(rows: rows, tagged: tagged, share: share)
+                    if disciplineTotal > 0 {
+                        disciplineComparison(disciplines, total: disciplineTotal)
                     }
+                } else if tagged > 0 {
+                    rankedList(rows)
                 }
 
                 if !activities.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("How you studied").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink3)
-                        ForEach(activities, id: \.activity) { a in
-                            HStack(spacing: 10) {
-                                Image(systemName: a.activity.icon).font(.system(size: 12)).foregroundStyle(Theme.rose)
-                                    .frame(width: 18)
-                                Text(a.activity.label).font(.system(size: 13)).foregroundStyle(Theme.ink2)
-                                    .frame(width: 128, alignment: .leading)
-                                GeometryReader { geo in
-                                    Capsule().fill(StatsColors.withered.opacity(0.85))
-                                        .frame(width: max(6, geo.size.width * CGFloat(a.minutes) / CGFloat(maxActivity) * (grown ? 1 : 0.02)))
-                                        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9), value: grown)
-                                }
-                                .frame(height: 8)
-                                Text(formatMinutes(a.minutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink2)
-                                    .frame(width: 58, alignment: .trailing)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
+                    activityList(activities)
                 }
 
                 if untagged > 0 {
@@ -1360,6 +1374,206 @@ private struct BoardPrepCard: View {
                 }
             }
             .onAppear { grown = true }
+        }
+    }
+
+    private func dataRows(rows: [BoardPrep.Row], tagged: Int, official: Bool,
+                          disciplines: [(discipline: NBEODiscipline, minutes: Int)],
+                          activities: [(activity: StudyActivity, minutes: Int)], untagged: Int) -> [DataRow] {
+        var out: [DataRow] = []
+        for r in rows {
+            var parts: [String] = [formatMinutes(r.minutes)]
+            if tagged > 0 { parts.append(BoardPrep.percent(Double(r.minutes) / Double(tagged))) }
+            if let exam = r.exam {
+                parts.append("NBEO \(BoardPrep.percent(exam.lowerBound))–\(BoardPrep.percent(exam.upperBound))")
+            }
+            out.append(DataRow(label: r.name, value: parts.joined(separator: " · ")))
+        }
+        if official {
+            for d in disciplines {
+                let range = d.discipline.percent
+                out.append(DataRow(label: d.discipline.name,
+                                   value: "\(formatMinutes(d.minutes)) · NBEO \(range.lowerBound)–\(range.upperBound)%"))
+            }
+        }
+        for a in activities {
+            out.append(DataRow(label: a.activity.label, value: formatMinutes(a.minutes)))
+        }
+        if untagged > 0 { out.append(DataRow(label: "No subject", value: formatMinutes(untagged))) }
+        return out
+    }
+
+    // MARK: Part I: each area vs NBEO's share
+
+    @ViewBuilder
+    private func areaComparison(rows: [BoardPrep.Row], tagged: Int, share: @escaping (Int) -> Double) -> some View {
+        let scale = CGFloat(max(rows.compactMap { $0.exam?.upperBound }.max() ?? 0.2, rows.map { share($0.minutes) }.max() ?? 0) * 1.08)
+        let comparable = tagged >= BoardPrep.enoughMinutes
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                legendBand
+                HStack(spacing: 6) {
+                    Capsule().fill(StatsColors.grown).frame(width: 14, height: 6)
+                    Text("Your share of study").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                }
+            }
+
+            ForEach(NBEOGroup.allCases, id: \.self) { group in
+                let groupRows = rows.filter { NBEOBlueprint.condition(forSubjectID: $0.id)?.group == group }
+                if !groupRows.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(group.short.uppercased())
+                            .font(.system(size: 10, weight: .medium))
+                            .tracking(1.4)
+                            .foregroundStyle(Theme.ink3)
+                            .padding(.top, 4)
+                        ForEach(Array(groupRows.enumerated()), id: \.element.id) { i, r in
+                            let mine = share(r.minutes)
+                            let mineW = CGFloat(mine)
+                            let below = comparable && (r.exam.map { mine < $0.lowerBound } ?? false)
+                            HStack(spacing: 10) {
+                                SpeciesThumb(species: r.species, size: 28)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Text(r.name).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                                        if below {
+                                            Image(systemName: "arrow.down.circle").font(.system(size: 11)).foregroundStyle(Theme.rose)
+                                                .accessibilityLabel("below NBEO range")
+                                        }
+                                        Spacer()
+                                        Text(r.minutes == 0 ? "—" : "\(formatMinutes(r.minutes)) · \(BoardPrep.percent(mine))")
+                                            .font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(Theme.ink2)
+                                    }
+                                    GeometryReader { geo in
+                                        let w = geo.size.width
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(Color.white.opacity(0.05))
+                                            if let exam = r.exam {
+                                                Capsule()
+                                                    .fill(StatsColors.grown.opacity(0.22))
+                                                    .frame(width: max(4, w * CGFloat(exam.upperBound - exam.lowerBound) / scale))
+                                                    .offset(x: w * CGFloat(exam.lowerBound) / scale)
+                                            }
+                                            Capsule()
+                                                .fill(StatsColors.grown)
+                                                .frame(width: r.minutes == 0 ? 0 : max(5, w * mineW / scale * (grown ? 1 : 0.02)), height: 5)
+                                                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9).delay(Double(i) * 0.04), value: grown)
+                                        }
+                                    }
+                                    .frame(height: 9)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+
+            if !comparable && tagged > 0 {
+                Text("After an hour of tagged study, areas below NBEO’s range get a marker.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.ink3)
+            }
+        }
+    }
+
+    private var legendBand: some View {
+        HStack(spacing: 6) {
+            Capsule().fill(StatsColors.grown.opacity(0.22)).frame(width: 18, height: 9)
+            Text("NBEO share of the exam").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+        }
+    }
+
+    // MARK: Part I: disciplines vs NBEO's percentages
+
+    private func disciplineComparison(_ items: [(discipline: NBEODiscipline, minutes: Int)], total: Int) -> some View {
+        let scale: CGFloat = 0.45
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("BY DISCIPLINE")
+                .font(.system(size: 10, weight: .medium)).tracking(1.4).foregroundStyle(Theme.ink3)
+            ForEach(items, id: \.discipline) { d in
+                let mine = CGFloat(d.minutes) / CGFloat(total)
+                let lo = CGFloat(d.discipline.percent.lowerBound) / 100, hi = CGFloat(d.discipline.percent.upperBound) / 100
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: d.discipline.icon).font(.system(size: 11)).foregroundStyle(Theme.rose).frame(width: 16)
+                        Text(d.discipline.short).font(.system(size: 13)).foregroundStyle(Theme.ink)
+                        Spacer()
+                        Text("\(BoardPrep.percent(Double(mine))) · NBEO \(d.discipline.percent.lowerBound)–\(d.discipline.percent.upperBound)%")
+                            .font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(Theme.ink2)
+                    }
+                    GeometryReader { geo in
+                        let w = geo.size.width
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.05))
+                            Capsule().fill(StatsColors.grown.opacity(0.22))
+                                .frame(width: w * (hi - lo) / scale)
+                                .offset(x: w * lo / scale)
+                            Capsule().fill(StatsColors.grown)
+                                .frame(width: d.minutes == 0 ? 0 : max(5, w * min(mine, scale) / scale * (grown ? 1 : 0.02)), height: 5)
+                                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9), value: grown)
+                        }
+                    }
+                    .frame(height: 9)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text("Share of time tagged with a discipline.")
+                .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+        }
+    }
+
+    // MARK: Other exams: ranked bars
+
+    private func rankedList(_ rows: [BoardPrep.Row]) -> some View {
+        let maxMinutes = max(rows.first?.minutes ?? 1, 1)
+        return VStack(spacing: 10) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                HStack(spacing: 10) {
+                    SpeciesThumb(species: r.species, size: 30)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(r.name).font(.system(size: 14)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Spacer()
+                            Text(formatMinutes(r.minutes)).font(.system(size: 13, weight: .medium))
+                                .monospacedDigit().foregroundStyle(Theme.ink2)
+                        }
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(i == 0 ? StatsColors.grown : StatsColors.grown.opacity(0.55))
+                                .frame(width: max(6, geo.size.width * CGFloat(r.minutes) / CGFloat(maxMinutes) * (grown ? 1 : 0.02)))
+                                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9).delay(Double(i) * 0.05), value: grown)
+                        }
+                        .frame(height: 8)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func activityList(_ activities: [(activity: StudyActivity, minutes: Int)]) -> some View {
+        let maxActivity = max(activities.first?.minutes ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("HOW YOU STUDIED")
+                .font(.system(size: 10, weight: .medium)).tracking(1.4).foregroundStyle(Theme.ink3)
+            ForEach(activities, id: \.activity) { a in
+                HStack(spacing: 10) {
+                    Image(systemName: a.activity.icon).font(.system(size: 12)).foregroundStyle(Theme.rose)
+                        .frame(width: 18)
+                    Text(a.activity.label).font(.system(size: 13)).foregroundStyle(Theme.ink2)
+                        .frame(width: 128, alignment: .leading)
+                    GeometryReader { geo in
+                        Capsule().fill(StatsColors.withered.opacity(0.85))
+                            .frame(width: max(6, geo.size.width * CGFloat(a.minutes) / CGFloat(maxActivity) * (grown ? 1 : 0.02)))
+                            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9), value: grown)
+                    }
+                    .frame(height: 8)
+                    Text(formatMinutes(a.minutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink2)
+                        .frame(width: 58, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 }
