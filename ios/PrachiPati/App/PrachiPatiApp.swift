@@ -57,7 +57,10 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: garden.didEnterBackground()
-            case .active: garden.didBecomeActive()
+            case .active:
+                garden.didBecomeActive()
+                // After unlocking, always land back on the growing tree.
+                if garden.phase == .growing { tab = .garden }
             default: break
             }
         }

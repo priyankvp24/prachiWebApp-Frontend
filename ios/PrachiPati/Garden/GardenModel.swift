@@ -238,21 +238,32 @@ final class GardenModel {
 
     // MARK: Leaving the app
     //
-    // Like the web version, leaving kills the tree — but on a phone, locking the
-    // screen is fine. Switching to another app gives a short grace period and a
-    // nudge notification.
+    // The tree only dies if she LEAVES the app (home screen, another app).
+    // The phone going to sleep or being locked is always fine: when she unlocks,
+    // she's right back in the Garden with the tree still growing.
+    // Switching apps by accident gets a 10-second grace period and a nudge.
 
     func didEnterBackground() {
         guard phase == .growing else { return }
         let left = Date()
         leftAt = left
-        backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackgroundTask() }
+        // Stay awake briefly so both lock signals can arrive (iOS allows ~30 s).
+        endBackgroundTask()
+        let task = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackgroundTask() }
+        backgroundTask = task
+
+        // Nudge only if this doesn't look like the phone going to sleep.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self else { return }
-            if self.phase == .growing, self.leftAt == left, !LockObserver.shared.locked(since: left) {
+            guard let self, self.phase == .growing, self.leftAt == left else { return }
+            if !LockObserver.shared.lockedWhenLeaving(left) {
                 Notifications.warnLeaving(grace: Int(Self.graceSeconds))
             }
-            self.endBackgroundTask()
+        }
+        // If the backup lock signal shows it was a lock after all, take the nudge back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 17) { [weak self] in
+            guard let self else { return }
+            if LockObserver.shared.lockedWhenLeaving(left) { Notifications.cancelWarning() }
+            if self.backgroundTask == task { self.endBackgroundTask() }
         }
     }
 
@@ -263,7 +274,7 @@ final class GardenModel {
         leftAt = nil
 
         let deadline = left.addingTimeInterval(Self.graceSeconds)
-        let wasLocked = LockObserver.shared.locked(since: left)
+        let wasLocked = LockObserver.shared.lockedWhenLeaving(left)
         if wasLocked || Date() <= deadline {
             tick()
         } else if let endAt, endAt <= deadline {
@@ -341,11 +352,20 @@ final class GardenModel {
 
 // MARK: - Screen lock detection
 
-/// Listens for the system "lock complete" signal so locking the phone during a
-/// session doesn't count as leaving the app.
+/// Tells "the phone went to sleep / was locked" apart from "she left the app".
+///
+/// Two independent signals, so a sleeping phone is never mistaken for leaving:
+/// 1. iOS's "lock complete" signal, which fires the instant the screen locks —
+///    whether she presses the side button or the phone auto-locks.
+/// 2. Protected data becoming unavailable, which iOS announces about 10 seconds
+///    after a passcode-protected phone locks. This is the backup if (1) is missed.
+///
+/// Only a lock that happens *as the Garden leaves the screen* counts. A lock
+/// that happens later, after she has already switched to another app, doesn't.
 final class LockObserver {
     static let shared = LockObserver()
-    private(set) var lastLock: Date?
+    private(set) var lastLockComplete: Date?
+    private(set) var lastProtectedDataLoss: Date?
 
     private init() {
         let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -355,17 +375,33 @@ final class LockObserver {
             { _, observer, _, _, _ in
                 guard let observer else { return }
                 let me = Unmanaged<LockObserver>.fromOpaque(observer).takeUnretainedValue()
-                DispatchQueue.main.async { me.lastLock = Date() }
+                let now = Date()
+                DispatchQueue.main.async { me.lastLockComplete = now }
             },
             "com.apple.springboard.lockcomplete" as CFString,
             nil,
             .deliverImmediately
         )
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.lastProtectedDataLoss = Date()
+        }
     }
 
-    func locked(since date: Date) -> Bool {
-        guard let lastLock else { return false }
-        return lastLock >= date.addingTimeInterval(-2)
+    /// Was the screen locked at (about) the moment the app left the screen?
+    func lockedWhenLeaving(_ left: Date) -> Bool {
+        if let t = lastLockComplete,
+           t >= left.addingTimeInterval(-3), t <= left.addingTimeInterval(4) {
+            return true
+        }
+        // Protected data goes away ~10 s after the lock itself.
+        if let t = lastProtectedDataLoss,
+           t >= left.addingTimeInterval(5), t <= left.addingTimeInterval(16) {
+            return true
+        }
+        return false
     }
 }
 

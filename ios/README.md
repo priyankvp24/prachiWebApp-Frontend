@@ -33,8 +33,17 @@ Repeat steps 3–6 for the second iPhone.
 ## How the Garden works on iPhone
 
 - Turn the ring to pick 5–120 minutes, then **Plant**.
-- **Locking the phone is fine.** Switching to another app shows a notification,
-  and you have **10 seconds** to come back before the tree withers.
+- **The tree only dies if she leaves the app.** The phone going to sleep
+  (auto-lock) or being locked with the side button never kills it. When she
+  unlocks, she lands straight back in the Garden with the tree still growing.
+  Two separate lock signals are checked, so a sleeping phone isn't mistaken
+  for leaving.
+- Switching to another app or the home screen shows a notification, and she has
+  **10 seconds** to come back before the tree withers. Locking the phone *after*
+  switching away doesn't save it.
+- If iOS closes the app while the phone is locked (it sometimes does to save
+  memory), reopening it resumes the same tree. If the time ran out meanwhile,
+  the tree is planted.
 - When the time is up you get a notification, the oak is planted, and the
   backend's "tree planted" notification fires, the same as on the website.
 - Trees are saved on the phone. To bring over trees grown on the website, use
