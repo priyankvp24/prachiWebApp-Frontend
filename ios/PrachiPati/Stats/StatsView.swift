@@ -11,9 +11,20 @@ enum StatsColors {
     static let muted = Color.white.opacity(0.22)
     static let grid = Color.white.opacity(0.08)
     static let empty = Color.white.opacity(0.06)
+    static let surface = Color(hex: 0x2A1119)
     static let ramp: [Color] = [0x2A5A3D, 0x357A50, 0x4BAA76, 0x78C997, 0xB4E6C4].map { Color(hex: $0) }
+
+    // Decorative chapter glows (atmosphere only, never data).
+    static let glowRose = Theme.rose
+    static let glowGreen = Color(hex: 0x4BAA76)
+    static let glowAmber = Color(hex: 0xF2B36B)
+    static let glowViolet = Color(hex: 0x9A84E6)
 }
 
+// MARK: - The journey
+
+/// Stats as a scrolling story: each chapter opens with a sentence written
+/// from her own numbers, then shows the picture behind it.
 struct StatsView: View {
     @Environment(GardenModel.self) private var garden
     @State private var period: StatsPeriod = .week
@@ -22,46 +33,77 @@ struct StatsView: View {
         let stats = FocusStats.compute(trees: garden.forest, period: period)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Eyebrow(text: "Stats").reveal(0)
-                    PageTitle(title: "Focus,", accent: "in depth").reveal(1)
-                }
-                .padding(.top, 12)
-                .padding(.bottom, 22)
-
-                periodPicker
-                    .padding(.bottom, 22)
-                    .reveal(2)
+            VStack(alignment: .leading, spacing: 64) {
+                opening
 
                 if garden.forest.isEmpty {
-                    emptyState.reveal(3)
+                    emptyState
                 } else {
-                    VStack(spacing: 14) {
-                        HeroFigure(stats: stats)
-                        KPIGrid(stats: stats)
-                        OverTimeCard(stats: stats)
-                        TimeOfDayCard(stats: stats)
-                        WeekdayCard(stats: stats)
-                        LengthsCard(stats: stats)
-                        CompletionCard(stats: stats)
-                        HeatmapCard(stats: stats)
-                        RecordsCard(records: stats.records)
+                    Group {
+                        Chapter(number: 1, eyebrow: "The headline", title: Story.headline(stats), glow: StatsColors.glowRose) {
+                            HeroDial(stats: stats)
+                        }
+                        Chapter(number: 2, eyebrow: "Your forest", title: Story.forest(stats), glow: StatsColors.glowGreen) {
+                            ForestPanel(trees: stats.periodTrees)
+                        }
+                        Chapter(number: 3, eyebrow: "In numbers", title: Story.numbers(stats), glow: StatsColors.glowAmber) {
+                            KPIGrid(stats: stats)
+                        }
+                        Chapter(number: 4, eyebrow: "Momentum", title: Story.momentum(stats), glow: StatsColors.glowGreen) {
+                            OverTimeCard(stats: stats)
+                        }
+                        Chapter(number: 5, eyebrow: "Rhythm of the day", title: Story.rhythm(stats), glow: StatsColors.glowAmber) {
+                            RadialClockCard(stats: stats)
+                        }
                     }
-                    .reveal(3)
-                    .id(period) // re-render cleanly when the period changes
-                    .transition(.opacity)
+                    Group {
+                        Chapter(number: 6, eyebrow: "Your week", title: Story.week(stats), glow: StatsColors.glowViolet) {
+                            WeekdayCard(stats: stats)
+                        }
+                        Chapter(number: 7, eyebrow: "Staying power", title: Story.stamina(stats), glow: StatsColors.glowGreen) {
+                            VStack(spacing: 14) {
+                                LengthsCard(stats: stats)
+                                CompletionCard(stats: stats)
+                            }
+                        }
+                        Chapter(number: 8, eyebrow: "Consistency", title: Story.consistency(stats), glow: StatsColors.glowRose) {
+                            VStack(spacing: 14) {
+                                StreakBanner(current: stats.currentStreak, best: stats.bestStreak)
+                                HeatmapCard(stats: stats)
+                            }
+                        }
+                        Chapter(number: 9, eyebrow: "Milestones", title: "The moments worth remembering.", glow: StatsColors.glowAmber) {
+                            MilestoneTimeline(records: stats.records, bestStreak: stats.bestStreak)
+                        }
+                        Closing()
+                    }
                 }
             }
+            .id(period) // replay the journey when the period changes
             .padding(.horizontal, 20)
-            .padding(.bottom, 40)
-            .animation(Theme.easeOut, value: period)
+            .padding(.bottom, 60)
         }
         .scrollIndicators(.hidden)
         .background(WineBackground())
+        .animation(Theme.easeOut, value: period)
     }
 
-    /// One filter row; it scopes everything below it except cards marked
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Eyebrow(text: "Stats").reveal(0)
+            PageTitle(title: "Your focus", accent: "story", size: 42).reveal(1)
+            Text(Story.range(period))
+                .font(.system(size: 15, weight: .light))
+                .foregroundStyle(Theme.ink2)
+                .reveal(2)
+            periodPicker
+                .padding(.top, 8)
+                .reveal(3)
+        }
+        .padding(.top, 12)
+    }
+
+    /// One filter row; it scopes the story, except cards marked
     /// "last 12 weeks", "last 18 weeks" or "all time".
     private var periodPicker: some View {
         HStack(spacing: 6) {
@@ -75,7 +117,7 @@ struct StatsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(on ? Theme.wine1 : Theme.ink2)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
                         .background(on ? Theme.ink : Color.white.opacity(0.06), in: Capsule())
                         .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line))
                 }
@@ -86,57 +128,222 @@ struct StatsView: View {
     }
 
     private var emptyState: some View {
-        Card {
-            VStack(spacing: 14) {
-                Image(systemName: "chart.bar.xaxis")
-                    .font(.system(size: 24))
+        VStack(spacing: 18) {
+            TreeGlyph(kind: .sprout)
+                .scaleEffect(2.2, anchor: TreeGlyph.baseAnchor)
+                .frame(height: 110)
+            Text("Your story starts with one tree")
+                .font(.display(26, weight: .light))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+            Text("Plant a tree in the Garden. Every session becomes part of this page: when, how long, and how often.")
+                .font(.system(size: 15, weight: .light))
+                .foregroundStyle(Theme.ink2)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 20)
+        .reveal(4)
+    }
+}
+
+// MARK: - Story sentences (written from the data)
+
+private enum Story {
+    static func range(_ p: StatsPeriod) -> String {
+        switch p {
+        case .week: "The last 7 days, told in trees."
+        case .month: "The last 30 days, told in trees."
+        case .year: "The last 12 months, told in trees."
+        case .all: "Everything so far, told in trees."
+        }
+    }
+
+    static func phrase(_ p: StatsPeriod) -> String {
+        switch p {
+        case .week: "in the last 7 days"
+        case .month: "in the last 30 days"
+        case .year: "in the last 12 months"
+        case .all: "so far"
+        }
+    }
+
+    static func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+
+    static func headline(_ s: FocusStats) -> String {
+        s.totalMinutes == 0
+            ? "A quiet stretch: no sessions \(phrase(s.period))."
+            : "You focused for \(formatMinutes(s.totalMinutes)) \(phrase(s.period))."
+    }
+
+    static func forest(_ s: FocusStats) -> String {
+        if s.sessions == 0 { return "No new trees \(phrase(s.period)) — the forest is resting." }
+        let grew = "\(plural(s.grown, "oak")) grew"
+        return s.withered > 0 ? "\(grew), and \(s.withered) withered along the way." : "\(grew), and not one withered."
+    }
+
+    static func numbers(_ s: FocusStats) -> String {
+        guard let avg = s.averageSession, let rate = s.completionRate else { return "The shape of your sessions." }
+        return "Sessions average \(formatMinutes(avg)), and \(Int((rate * 100).rounded()))% of them grow into oaks."
+    }
+
+    static func momentum(_ s: FocusStats) -> String {
+        guard let perDay = s.averagePerFocusDay else { return "Momentum builds one day at a time." }
+        return "\(plural(s.focusDays, "focus day")), about \(formatMinutes(perDay)) on each."
+    }
+
+    static func rhythm(_ s: FocusStats) -> String {
+        guard let peak = s.peakHour else { return "Your rhythm will show here after a few sessions." }
+        return "You come alive around \(RadialClock.hourName(peak.hour))."
+    }
+
+    static func week(_ s: FocusStats) -> String {
+        guard let best = s.bestWeekday else { return "Every day is a fresh start." }
+        return "\(best.name)s are your strongest."
+    }
+
+    static func stamina(_ s: FocusStats) -> String {
+        guard let top = s.lengths.max(by: { $0.count < $1.count }), top.count > 0 else {
+            return "Staying power grows with every session."
+        }
+        return "Most sessions run \(top.label) minutes."
+    }
+
+    static func consistency(_ s: FocusStats) -> String {
+        if s.currentStreak > 1 { return "\(s.currentStreak) days in a row — keep it going." }
+        if s.currentStreak == 1 { return "A streak has started. Come back tomorrow." }
+        if s.bestStreak > 0 { return "Your best run is \(plural(s.bestStreak, "day")) in a row." }
+        return "Every streak starts with one tree."
+    }
+}
+
+// MARK: - Chapter shell
+
+/// Numbered chapter with a data-written title, a soft ambient glow, and a
+/// gentle settle-in as it scrolls into view.
+private struct Chapter<Content: View>: View {
+    let number: Int
+    let eyebrow: String
+    let title: String
+    let glow: Color
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                Text(String(format: "%02d", number))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.rose)
-                    .frame(width: 56, height: 56)
-                    .background(Theme.rose.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                Text("No sessions yet").font(.display(22)).foregroundStyle(Theme.ink)
-                Text("Plant a tree in the Garden. Every session shows up here, with when, how long and how often.")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(Theme.ink2)
-                    .multilineTextAlignment(.center)
+                Rectangle().fill(Theme.rose.opacity(0.45)).frame(width: 22, height: 1)
+                Eyebrow(text: eyebrow)
             }
-            .padding(.vertical, 48)
-            .padding(.horizontal, 28)
-            .frame(maxWidth: .infinity)
+            Text(title)
+                .font(.display(27, weight: .light))
+                .foregroundStyle(Theme.ink)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            content
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .topLeading) {
+            Circle()
+                .fill(glow.opacity(0.20))
+                .frame(width: 340, height: 340)
+                .blur(radius: 90)
+                .offset(x: -90, y: -110)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .scrollTransition(.animated(.timingCurve(0.22, 1, 0.36, 1, duration: 0.7))) { view, phase in
+            view
+                .opacity(phase.isIdentity ? 1 : 0.2)
+                .scaleEffect(phase.isIdentity ? 1 : 0.97, anchor: .top)
+                .offset(y: phase == .bottomTrailing ? 28 : 0)
         }
     }
 }
 
-// MARK: - Headline
+// MARK: - 01 Headline dial
 
-private struct HeroFigure: View {
+/// The garden dial, retold: the ring is the completion rate, the oak grows
+/// with the period's focus time, and the figure counts up.
+private struct HeroDial: View {
     let stats: FocusStats
+    @State private var shown = false
+
+    private var treeScale: CGFloat {
+        let hours = Double(stats.totalMinutes) / 60
+        return 1.0 + CGFloat(min(hours / 10, 1)) * 1.1
+    }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Focus time · \(stats.period.label.lowercased())")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.ink3)
-                Text(formatMinutes(stats.totalMinutes))
-                    .font(.system(size: 56, weight: .semibold))
+        let rate = stats.completionRate ?? 0
+
+        VStack(spacing: 22) {
+            ZStack {
+                Circle()
+                    .fill(.white.opacity(0.06))
+                    .frame(width: 262, height: 262)
+                Circle()
+                    .stroke(.white.opacity(0.10), lineWidth: 10)
+                    .frame(width: 236, height: 236)
+                Circle()
+                    .trim(from: 0, to: shown ? rate : 0)
+                    .stroke(StatsColors.grown, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 236, height: 236)
+
+                MiniScene()
+                    .frame(width: 196, height: 196)
+
+                TreeGlyph(kind: .oak(minutes: stats.averageSession ?? 25, sizeMinutes: 60))
+                    .scaleEffect(shown ? treeScale : 0.25, anchor: TreeGlyph.baseAnchor)
+                    .position(x: 131, y: 131 + 52 - TreeGlyph.base.y + TreeGlyph.size.height / 2)
+                    .opacity(stats.grown > 0 ? 1 : 0)
+                if stats.grown == 0 {
+                    TreeGlyph(kind: .sprout)
+                        .scaleEffect(1.6, anchor: TreeGlyph.baseAnchor)
+                        .position(x: 131, y: 131 + 52 - TreeGlyph.base.y + TreeGlyph.size.height / 2)
+                }
+            }
+            .frame(width: 262, height: 262)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement()
+            .accessibilityLabel("Completion rate \(Int((rate * 100).rounded())) percent")
+
+            VStack(spacing: 6) {
+                CountingMinutes(value: shown ? Double(stats.totalMinutes) : 0)
+                    .font(.system(size: 58, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                    .minimumScaleFactor(0.6)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("of focus · \(stats.period.label.lowercased())")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.ink3)
                 if let previous = stats.previousMinutes, let comparison = stats.period.comparison {
                     delta(current: stats.totalMinutes, previous: previous, comparison: comparison)
+                        .padding(.top, 4)
                 }
-                // Thin split of the time: grown vs withered (figures in the tiles below)
-                if stats.totalMinutes > 0 {
+            }
+            .frame(maxWidth: .infinity)
+
+            if stats.totalMinutes > 0 {
+                VStack(alignment: .leading, spacing: 10) {
                     SplitBar(grown: stats.grownMinutes, withered: stats.witheredMinutes)
-                        .padding(.top, 6)
                     HStack(spacing: 16) {
                         LegendKey(color: StatsColors.grown, text: "Grown \(formatMinutes(stats.grownMinutes))")
                         LegendKey(color: StatsColors.withered, text: "Withered \(formatMinutes(stats.witheredMinutes))")
+                        Spacer(minLength: 0)
                     }
+                    Text("The ring shows completion: \(Int((rate * 100).rounded()))% of sessions grew into oaks.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.ink3)
                 }
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear {
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 1.8)) { shown = true }
         }
     }
 
@@ -154,6 +361,47 @@ private struct HeroFigure: View {
         }
         .font(.system(size: 14))
         .foregroundStyle(Theme.ink2)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.06), in: Capsule())
+    }
+}
+
+/// Cream disc with a soil mound, like the Garden dial.
+private struct MiniScene: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let r = min(size.width, size.height) / 2
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let disc = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+            ctx.fill(disc, with: .radialGradient(
+                Gradient(colors: [Color(hex: 0xFDF7E6), Color(hex: 0xEEDFBD)]),
+                center: CGPoint(x: c.x, y: c.y - r * 0.32), startRadius: 0, endRadius: r * 1.45
+            ))
+            ctx.clip(to: disc)
+            func ell(_ dx: CGFloat, _ dy: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: c.x + dx - rx, y: c.y + dy - ry, width: rx * 2, height: ry * 2))
+            }
+            let k = r / 112
+            ctx.fill(ell(0, 118 * k, 160 * k, 78 * k), with: .color(Color(hex: 0x6F4529)))
+            ctx.fill(ell(0, 100 * k, 118 * k, 50 * k), with: .color(Color(hex: 0x9B6A45)))
+            ctx.fill(ell(0, 82 * k, 84 * k, 26 * k), with: .color(Color(hex: 0xC39064)))
+            ctx.fill(ell(0, 66 * k, 52 * k, 9 * k), with: .color(Color(hex: 0x86C25E, opacity: 0.9)))
+        }
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+    }
+}
+
+/// Counts up from 0 when its value animates.
+private struct CountingMinutes: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text(formatMinutes(Int(value.rounded())))
     }
 }
 
@@ -189,7 +437,45 @@ private struct LegendKey: View {
     }
 }
 
-// MARK: - Stat tiles
+// MARK: - 02 Forest
+
+private struct ForestPanel: View {
+    let trees: [Tree]
+    @State private var selected: Tree?
+
+    var body: some View {
+        Group {
+            if trees.isEmpty {
+                Text("Plant a tree and it will appear here.")
+                    .font(.system(size: 15, weight: .light))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                VStack(spacing: 10) {
+                    IsometricForestView(trees: trees) { selected = $0 }
+                    Text("Tap any tree to see its story.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+        }
+        .padding(EdgeInsets(top: 18, leading: 10, bottom: 14, trailing: 10))
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x5CBF9E), Color(hex: 0x2F8A74)], startPoint: .top, endPoint: .bottom))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(RadialGradient(colors: [.white.opacity(0.16), .clear], center: .top, startRadius: 0, endRadius: 320))
+                .allowsHitTesting(false)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: Color(hex: 0x05231B, opacity: 0.55), radius: 26, y: 18)
+        .sheet(item: $selected) { TreeDetailSheet(tree: $0) }
+    }
+}
+
+// MARK: - 03 In numbers
 
 private struct KPIGrid: View {
     let stats: FocusStats
@@ -197,23 +483,22 @@ private struct KPIGrid: View {
     var body: some View {
         let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         LazyVGrid(columns: columns, spacing: 10) {
-            StatTile(label: "Trees grown", value: "\(stats.grown)", note: "\(stats.sessions) sessions")
+            StatTile(label: "Trees grown", value: "\(stats.grown)", note: Story.plural(stats.sessions, "session"), icon: "leaf")
             StatTile(label: "Completion rate",
                      value: stats.completionRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
-                     note: "\(stats.withered) withered")
-            StatTile(label: "Average session", value: stats.averageSession.map(formatMinutes) ?? "—", note: "grown trees")
-            StatTile(label: "Longest session", value: stats.longestSession.map(formatMinutes) ?? "—", note: "in this period")
-            StatTile(label: "Focus days", value: "\(stats.focusDays)", note: "of \(stats.daysInPeriod) days")
-            StatTile(label: "Per focus day", value: stats.averagePerFocusDay.map(formatMinutes) ?? "—", note: "on average")
-            StatTile(label: "Current streak", value: "\(stats.currentStreak) day\(stats.currentStreak == 1 ? "" : "s")",
-                     note: "days in a row with a tree", icon: "flame")
-            StatTile(label: "Best streak", value: "\(stats.bestStreak) day\(stats.bestStreak == 1 ? "" : "s")",
-                     note: "all time", icon: "trophy")
+                     note: "\(stats.withered) withered", icon: "checkmark.circle")
+            StatTile(label: "Average session", value: stats.averageSession.map(formatMinutes) ?? "—",
+                     note: "grown trees", icon: "timer")
+            StatTile(label: "Longest session", value: stats.longestSession.map(formatMinutes) ?? "—",
+                     note: "this period", icon: "arrow.up.to.line")
+            StatTile(label: "Focus days", value: "\(stats.focusDays)", note: "of \(stats.daysInPeriod) days", icon: "calendar")
+            StatTile(label: "Per focus day", value: stats.averagePerFocusDay.map(formatMinutes) ?? "—",
+                     note: "on average", icon: "sun.max")
             StatTile(label: "Gave up after", value: stats.averageGiveUp.map(formatMinutes) ?? "—",
-                     note: "average, withered trees")
-            StatTile(label: "Sessions per day", value: stats.daysInPeriod == 0 ? "—"
-                        : String(format: "%.1f", Double(stats.sessions) / Double(stats.daysInPeriod)),
-                     note: "including rest days")
+                     note: "average, withered", icon: "wind")
+            StatTile(label: "Sessions a day",
+                     value: stats.daysInPeriod == 0 ? "—" : String(format: "%.1f", Double(stats.sessions) / Double(stats.daysInPeriod)),
+                     note: "including rest days", icon: "repeat")
         }
     }
 }
@@ -227,7 +512,7 @@ private struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 11)) }
+                if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(Theme.rose) }
                 Text(label)
             }
             .font(.system(size: 12, weight: .medium))
@@ -260,7 +545,6 @@ struct DataRow: Identifiable {
 private struct ChartCard<Content: View>: View {
     let title: String
     var subtitle: String? = nil
-    var caption: String? = nil
     let rows: [DataRow]
     @ViewBuilder var content: Content
     @State private var showData = false
@@ -270,7 +554,7 @@ private struct ChartCard<Content: View>: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                        Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
                         if let subtitle {
                             Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.ink3)
                         }
@@ -309,10 +593,6 @@ private struct ChartCard<Content: View>: View {
                 } else {
                     content.transition(.opacity)
                 }
-
-                if let caption {
-                    Text(caption).font(.system(size: 13)).foregroundStyle(Theme.ink2)
-                }
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -338,12 +618,12 @@ private struct ChartTooltip: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color(hex: 0x2A1119).opacity(0.96), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(StatsColors.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
     }
 }
 
-/// Shared axis styling: hairline solid grid, recessive labels.
+/// Shared y axis: hairline solid grid, recessive labels in minutes.
 private func minutesAxis() -> some AxisContent {
     AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
         AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(StatsColors.grid)
@@ -354,11 +634,12 @@ private func minutesAxis() -> some AxisContent {
     }
 }
 
-// MARK: - Focus over time
+// MARK: - 04 Momentum
 
 private struct OverTimeCard: View {
     let stats: FocusStats
     @State private var selected: String?
+    @State private var grown = false
 
     private var labels: [String: String] {
         Dictionary(uniqueKeysWithValues: stats.buckets.map { ($0.key, $0.label) })
@@ -385,10 +666,11 @@ private struct OverTimeCard: View {
     var body: some View {
         let avg = stats.averageBucketMinutes
         let unit = stats.period == .week || stats.period == .month ? "day" : "month"
+        let k: Double = grown ? 1 : 0
 
         ChartCard(
             title: "Focus over time",
-            subtitle: "Minutes per \(unit) · tap a bar for details",
+            subtitle: "Minutes per \(unit) · tap a bar",
             rows: stats.buckets.reversed().map {
                 DataRow(label: $0.longLabel,
                         value: "\(formatMinutes($0.grownMinutes)) grown · \(formatMinutes($0.witheredMinutes)) withered")
@@ -396,14 +678,14 @@ private struct OverTimeCard: View {
         ) {
             Chart {
                 ForEach(stats.buckets) { b in
-                    BarMark(x: .value("Period", b.key), y: .value("Minutes", Double(b.grownMinutes)), width: barWidth)
+                    BarMark(x: .value("Period", b.key), y: .value("Minutes", Double(b.grownMinutes) * k), width: barWidth)
                         .foregroundStyle(by: .value("Result", "Grown"))
                         .cornerRadius(3)
-                    BarMark(x: .value("Period", b.key), y: .value("Minutes", Double(b.witheredMinutes)), width: barWidth)
+                    BarMark(x: .value("Period", b.key), y: .value("Minutes", Double(b.witheredMinutes) * k), width: barWidth)
                         .foregroundStyle(by: .value("Result", "Withered"))
                         .cornerRadius(3)
                 }
-                if avg > 0 {
+                if avg > 0 && grown {
                     RuleMark(y: .value("Average", avg))
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                         .foregroundStyle(Theme.ink2)
@@ -439,23 +721,43 @@ private struct OverTimeCard: View {
             }
             .chartYAxis { minutesAxis() }
             .frame(height: 220)
+            .onAppear { withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 1.1).delay(0.15)) { grown = true } }
         }
     }
 }
 
-// MARK: - Time of day
+// MARK: - 05 Rhythm of the day
 
-private struct TimeOfDayCard: View {
+private struct RadialClockCard: View {
     let stats: FocusStats
-    @State private var selected: Double?
+    @State private var selected: Int?
 
-    static func hourLabel(_ h: Int) -> String {
-        switch h {
-        case 0, 24: "12a"
-        case 12: "12p"
-        default: h < 12 ? "\(h)a" : "\(h - 12)p"
+    var body: some View {
+        ChartCard(
+            title: "Around the clock",
+            subtitle: "Minutes in each hour (New York time) · tap an hour",
+            rows: stats.byHour.filter { $0.minutes > 0 }.map {
+                DataRow(label: "\(RadialClock.hourName($0.hour)) – \(RadialClock.hourName(($0.hour + 1) % 24))",
+                        value: formatMinutes(Int($0.minutes)))
+            }
+        ) {
+            RadialClock(hours: stats.byHour, peak: stats.peakHour?.hour, selected: $selected)
+                .frame(maxWidth: .infinity)
         }
     }
+}
+
+/// A 24-hour clock face: one bar per hour, longer where more focus happened.
+/// Midnight at the top, noon at the bottom; the peak hour is highlighted.
+struct RadialClock: View {
+    let hours: [HourStat]
+    let peak: Int?
+    @Binding var selected: Int?
+    @State private var grow = false
+
+    private let inner: CGFloat = 56
+    private let maxLength: CGFloat = 60
+    private let side: CGFloat = 280
 
     static func hourName(_ h: Int) -> String {
         switch h {
@@ -466,71 +768,104 @@ private struct TimeOfDayCard: View {
     }
 
     var body: some View {
-        let peak = stats.peakHour?.hour
+        let maxValue = max(hours.map(\.minutes).max() ?? 0, 1)
+        let focus = selected ?? peak
 
-        ChartCard(
-            title: "Time of day",
-            subtitle: "When the focus happens (New York time)",
-            caption: stats.peakHour.map { "Most focused around \(Self.hourName($0.hour))." },
-            rows: stats.byHour.filter { $0.minutes > 0 }.map {
-                DataRow(label: "\(Self.hourName($0.hour)) – \(Self.hourName(($0.hour + 1) % 24))",
-                        value: formatMinutes(Int($0.minutes)))
+        ZStack {
+            Circle().stroke(StatsColors.grid, lineWidth: 1)
+                .frame(width: (inner + maxLength) * 2, height: (inner + maxLength) * 2)
+            Circle().stroke(StatsColors.grid, lineWidth: 1)
+                .frame(width: (inner + maxLength / 2) * 2, height: (inner + maxLength / 2) * 2)
+
+            ForEach(hours) { h in
+                let length = h.minutes <= 0 ? 3 : max(6, maxLength * CGFloat(h.minutes / maxValue))
+                let current = grow ? length : 3
+                Capsule()
+                    .fill(h.hour == peak ? StatsColors.grown : (h.hour == selected ? Theme.ink2 : StatsColors.muted))
+                    .frame(width: 7, height: current)
+                    .offset(y: -(inner + current / 2))
+                    .rotationEffect(.degrees((Double(h.hour) + 0.5) / 24 * 360))
+                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9).delay(Double(h.hour) * 0.025), value: grow)
             }
-        ) {
-            Chart {
-                ForEach(stats.byHour) { h in
-                    BarMark(x: .value("Hour", Double(h.hour)), y: .value("Minutes", h.minutes), width: .fixed(8))
-                        .foregroundStyle(h.hour == peak ? StatsColors.grown : StatsColors.muted)
-                        .cornerRadius(2)
-                }
-                if let selected, let h = stats.byHour.first(where: { $0.hour == Int(selected.rounded()) }) {
-                    RuleMark(x: .value("Hour", Double(h.hour)))
-                        .foregroundStyle(Color.white.opacity(0.18))
-                        .annotation(position: .top, spacing: 4,
-                                    overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            ChartTooltip(title: "\(Self.hourName(h.hour)) – \(Self.hourName((h.hour + 1) % 24))",
-                                         lines: [(nil, formatMinutes(Int(h.minutes)))])
-                        }
+
+            // Hour labels
+            Group {
+                Text("12a").offset(y: -(inner + maxLength + 14))
+                Text("6a").offset(x: inner + maxLength + 16)
+                Text("12p").offset(y: inner + maxLength + 14)
+                Text("6p").offset(x: -(inner + maxLength + 16))
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.ink3)
+
+            // Centre readout
+            VStack(spacing: 2) {
+                Image(systemName: icon(for: focus))
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.rose)
+                if let focus, let h = hours.first(where: { $0.hour == focus }) {
+                    Text(Self.hourName(focus).capitalized)
+                        .font(.display(19))
+                        .foregroundStyle(Theme.ink)
+                    Text(selected == nil ? "peak · \(formatMinutes(Int(h.minutes)))" : formatMinutes(Int(h.minutes)))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.ink3)
+                } else {
+                    Text("No data").font(.system(size: 12)).foregroundStyle(Theme.ink3)
                 }
             }
-            .chartXScale(domain: -0.5...23.5)
-            .chartXSelection(value: $selected)
-            .chartXAxis {
-                AxisMarks(values: [0.0, 6, 12, 18]) { value in
-                    AxisValueLabel {
-                        if let h = value.as(Double.self) { Text(Self.hourLabel(Int(h))) }
-                    }
-                    .foregroundStyle(Theme.ink3)
-                }
-            }
-            .chartYAxis { minutesAxis() }
-            .frame(height: 170)
+            .frame(width: inner * 1.7)
+        }
+        .frame(width: side, height: side)
+        .contentShape(Circle())
+        .gesture(SpatialTapGesture().onEnded { tap in
+            let dx = tap.location.x - side / 2, dy = tap.location.y - side / 2
+            guard hypot(dx, dy) > inner - 12 else { selected = nil; return }
+            var deg = Double(atan2(dx, -dy)) * 180 / .pi
+            if deg < 0 { deg += 360 }
+            let hour = min(23, Int(deg / 15))
+            Haptics.tick()
+            selected = selected == hour ? nil : hour
+        })
+        .onAppear { grow = true }
+        .accessibilityElement()
+        .accessibilityLabel(peak.map { "Most focus around \(Self.hourName($0))" } ?? "No focus data yet")
+    }
+
+    private func icon(for hour: Int?) -> String {
+        guard let hour else { return "clock" }
+        switch hour {
+        case 5..<8: return "sunrise"
+        case 8..<17: return "sun.max"
+        case 17..<20: return "sunset"
+        default: return "moon.stars"
         }
     }
 }
 
-// MARK: - Weekday
+// MARK: - 06 Weekday
 
 private struct WeekdayCard: View {
     let stats: FocusStats
+    @State private var grown = false
 
     var body: some View {
         let best = stats.bestWeekday?.index
+        let k: Double = grown ? 1 : 0
 
         ChartCard(
             title: "By weekday",
             subtitle: "Average minutes on each day of the week",
-            caption: stats.bestWeekday.map { "Strongest on \($0.name)s, averaging \(formatMinutes(Int($0.average.rounded())))." },
             rows: stats.byWeekday.map {
                 DataRow(label: $0.name, value: "\(formatMinutes(Int($0.average.rounded()))) avg · \(formatMinutes($0.total)) total")
             }
         ) {
             Chart(stats.byWeekday) { d in
-                BarMark(x: .value("Day", d.short), y: .value("Average", d.average), width: .ratio(0.55))
+                BarMark(x: .value("Day", d.short), y: .value("Average", d.average * k), width: .ratio(0.55))
                     .foregroundStyle(d.index == best ? StatsColors.grown : StatsColors.muted)
                     .cornerRadius(3)
                     .annotation(position: .top, spacing: 4) {
-                        if d.index == best {
+                        if d.index == best && grown {
                             Text(formatMinutes(Int(d.average.rounded())))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(Theme.ink2)
@@ -542,31 +877,33 @@ private struct WeekdayCard: View {
             }
             .chartYAxis { minutesAxis() }
             .frame(height: 170)
+            .onAppear { withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 1.0).delay(0.15)) { grown = true } }
         }
     }
 }
 
-// MARK: - Session lengths
+// MARK: - 07 Staying power
 
 private struct LengthsCard: View {
     let stats: FocusStats
+    @State private var grown = false
 
     var body: some View {
         let top = stats.lengths.max { $0.count < $1.count }
         let hasData = (top?.count ?? 0) > 0
+        let k: Double = grown ? 1 : 0
 
         ChartCard(
             title: "Session lengths",
-            subtitle: "Grown trees by length (minutes)",
-            caption: hasData ? top.map { "Most sessions run \($0.label) minutes." } : "No grown trees in this period.",
+            subtitle: "Grown trees by length, in minutes",
             rows: stats.lengths.map { DataRow(label: "\($0.label) min", value: "\($0.count)") }
         ) {
             Chart(stats.lengths) { l in
-                BarMark(x: .value("Length", l.label), y: .value("Trees", l.count), width: .ratio(0.55))
+                BarMark(x: .value("Length", l.label), y: .value("Trees", Double(l.count) * k), width: .ratio(0.55))
                     .foregroundStyle(StatsColors.grown)
                     .cornerRadius(3)
                     .annotation(position: .top, spacing: 4) {
-                        if hasData && l.label == top?.label {
+                        if hasData && grown && l.label == top?.label {
                             Text("\(l.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
                         }
                     }
@@ -581,11 +918,10 @@ private struct LengthsCard: View {
                 }
             }
             .frame(height: 160)
+            .onAppear { withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 1.0).delay(0.15)) { grown = true } }
         }
     }
 }
-
-// MARK: - Completion trend
 
 private struct CompletionCard: View {
     let stats: FocusStats
@@ -597,7 +933,6 @@ private struct CompletionCard: View {
         ChartCard(
             title: "Completion rate",
             subtitle: "Share of sessions that grew a tree · last 12 weeks",
-            caption: last.flatMap { w in w.rate.map { "Week of \(w.label): \(Int(($0 * 100).rounded()))% of \(w.sessions) session\(w.sessions == 1 ? "" : "s")." } },
             rows: stats.weeklyCompletion.reversed().map { w in
                 DataRow(label: "Week of \(w.label)",
                         value: w.rate.map { "\(Int(($0 * 100).rounded()))% · \(w.grown)/\(w.sessions)" } ?? "no sessions")
@@ -609,13 +944,18 @@ private struct CompletionCard: View {
             } else {
                 Chart(weeks) { w in
                     let pct = (w.rate ?? 0) * 100
+                    AreaMark(x: .value("Week", w.label), y: .value("Completion", pct))
+                        .foregroundStyle(LinearGradient(colors: [StatsColors.grown.opacity(0.18), StatsColors.grown.opacity(0)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
                     LineMark(x: .value("Week", w.label), y: .value("Completion", pct))
                         .foregroundStyle(StatsColors.grown)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(.monotone)
                     PointMark(x: .value("Week", w.label), y: .value("Completion", pct))
                         .symbol {
                             Circle().fill(StatsColors.grown).frame(width: 8, height: 8)
-                                .overlay(Circle().stroke(Color(hex: 0x2A1119), lineWidth: 2))
+                                .overlay(Circle().stroke(StatsColors.surface, lineWidth: 2))
                         }
                         .annotation(position: .top, spacing: 6) {
                             if w.id == last?.id {
@@ -644,11 +984,49 @@ private struct CompletionCard: View {
     }
 }
 
-// MARK: - Consistency heatmap
+// MARK: - 08 Consistency
+
+private struct StreakBanner: View {
+    let current: Int
+    let best: Int
+    @State private var flicker = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle().fill(StatsColors.glowAmber.opacity(0.16)).frame(width: 64, height: 64)
+                    .scaleEffect(flicker ? 1.06 : 0.94)
+                Image(systemName: current > 0 ? "flame.fill" : "flame")
+                    .font(.system(size: 28))
+                    .foregroundStyle(current > 0 ? StatsColors.glowAmber : Theme.ink3)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                (Text("\(current)")
+                    .font(.system(size: 44, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                + Text(current == 1 ? " day" : " days")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Theme.ink2))
+                Text("current streak · best \(Story.plural(best, "day"))")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.ink3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.line))
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { flicker = true }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
 
 private struct HeatmapCard: View {
     let stats: FocusStats
     @State private var selected: HeatCell?
+    @State private var shown = false
 
     private static let dayFormat: DateFormatter = {
         let f = DateFormatter()
@@ -674,9 +1052,8 @@ private struct HeatmapCard: View {
         let active = days.filter { $0.minutes > 0 }
 
         ChartCard(
-            title: "Consistency",
-            subtitle: "Every day of the last 18 weeks · tap a day",
-            caption: "Focused on \(active.count) of \(days.count) days.",
+            title: "The last 18 weeks",
+            subtitle: "Focused on \(active.count) of \(days.count) days · tap a day",
             rows: active.reversed().map { DataRow(label: Self.dayFormat.string(from: $0.date), value: formatMinutes($0.minutes)) }
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -711,6 +1088,9 @@ private struct HeatmapCard: View {
                                 }
                             }
                             .frame(maxWidth: .infinity)
+                            // Columns fill in from oldest to newest
+                            .opacity(shown ? 1 : 0)
+                            .animation(.easeOut(duration: 0.4).delay(Double(w) * 0.035), value: shown)
                         }
                     }
                 }
@@ -734,14 +1114,24 @@ private struct HeatmapCard: View {
                     .accessibilityHidden(true)
                 }
             }
+            .onAppear { shown = true }
         }
     }
 }
 
-// MARK: - Records
+// MARK: - 09 Milestones
 
-private struct RecordsCard: View {
+private struct MilestoneTimeline: View {
     let records: Records
+    let bestStreak: Int
+
+    private struct Milestone: Identifiable {
+        let id = UUID()
+        let icon: String
+        let title: String
+        let value: String
+        let date: Date?
+    }
 
     private static let date: DateFormatter = {
         let f = DateFormatter()
@@ -750,50 +1140,94 @@ private struct RecordsCard: View {
         return f
     }()
 
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Records").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text("All time").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                }
-                VStack(spacing: 0) {
-                    row("trophy", "Longest session", records.longestSession.map { formatMinutes($0.minutes) },
-                        records.longestSession.map { Self.date.string(from: $0.date) })
-                    divider
-                    row("sun.max", "Best day", records.bestDay.map { formatMinutes($0.minutes) },
-                        records.bestDay.map { Self.date.string(from: $0.date) })
-                    divider
-                    row("tree", "Most trees in a day", records.mostTreesInDay.map { "\($0.count)" },
-                        records.mostTreesInDay.map { Self.date.string(from: $0.date) })
-                    divider
-                    row("hourglass", "Total focus", formatMinutes(records.totalMinutes),
-                        "\(records.totalGrown) grown · \(records.totalWithered) withered")
-                    divider
-                    row("leaf", "First session", records.firstSession.map { Self.date.string(from: $0) }, nil)
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var milestones: [Milestone] {
+        var items: [Milestone] = []
+        if let first = records.firstSession {
+            items.append(Milestone(icon: "leaf", title: "The first tree", value: "Where it all began", date: first))
         }
+        if let l = records.longestSession {
+            items.append(Milestone(icon: "trophy", title: "Longest session", value: formatMinutes(l.minutes), date: l.date))
+        }
+        if let b = records.bestDay {
+            items.append(Milestone(icon: "sun.max", title: "Best day", value: formatMinutes(b.minutes), date: b.date))
+        }
+        if let m = records.mostTreesInDay {
+            items.append(Milestone(icon: "tree", title: "Most trees in a day", value: Story.plural(m.count, "tree"), date: m.date))
+        }
+        items.sort { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+        if bestStreak > 0 {
+            items.append(Milestone(icon: "flame", title: "Best streak", value: Story.plural(bestStreak, "day") + " in a row", date: nil))
+        }
+        items.append(Milestone(icon: "hourglass", title: "All together",
+                               value: "\(formatMinutes(records.totalMinutes)) · \(Story.plural(records.totalGrown, "oak"))",
+                               date: nil))
+        return items
     }
 
-    private var divider: some View { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 34) }
+    var body: some View {
+        let items = milestones
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+                HStack(alignment: .top, spacing: 16) {
+                    // Rail with a ringed icon
+                    VStack(spacing: 0) {
+                        Rectangle().fill(i == 0 ? Color.clear : Theme.line).frame(width: 2, height: 14)
+                        ZStack {
+                            Circle().fill(Theme.rose.opacity(0.16)).frame(width: 34, height: 34)
+                            Image(systemName: m.icon).font(.system(size: 14)).foregroundStyle(Theme.rose)
+                        }
+                        Rectangle().fill(i == items.count - 1 ? Color.clear : Theme.line).frame(width: 2)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .frame(width: 34)
 
-    private func row(_ icon: String, _ label: String, _ value: String?, _ note: String?) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.rose)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.system(size: 15)).foregroundStyle(Theme.ink)
-                if let note { Text(note).font(.system(size: 12)).foregroundStyle(Theme.ink3) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let d = m.date {
+                            Text(Self.date.string(from: d).uppercased())
+                                .font(.system(size: 10, weight: .medium))
+                                .tracking(1.5)
+                                .foregroundStyle(Theme.ink3)
+                        }
+                        Text(m.title).font(.system(size: 15)).foregroundStyle(Theme.ink2)
+                        Text(m.value).font(.display(22)).foregroundStyle(Theme.ink)
+                    }
+                    .padding(.top, 14)
+                    .padding(.bottom, 18)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
             }
-            Spacer()
-            Text(value ?? "—").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
         }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Closing
+
+private struct Closing: View {
+    @State private var sway = false
+    @State private var quote = GardenModel.quotes.randomElement() ?? "Keep growing."
+
+    var body: some View {
+        VStack(spacing: 18) {
+            TreeGlyph(kind: .sprout)
+                .scaleEffect(1.8, anchor: TreeGlyph.baseAnchor)
+                .rotationEffect(.degrees(sway ? 3 : -3), anchor: TreeGlyph.baseAnchor)
+                .frame(height: 90)
+            Text("“\(quote)”")
+                .font(.display(22, weight: .light).italic())
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+            Text("Keep growing.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.ink3)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) { sway = true }
+        }
+        .scrollTransition { view, phase in
+            view.opacity(phase.isIdentity ? 1 : 0.2)
+        }
     }
 }

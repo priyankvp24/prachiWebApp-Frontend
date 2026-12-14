@@ -65,6 +65,8 @@ struct Records {
 struct FocusStats {
     let period: StatsPeriod
     let buckets: [StatsBucket]
+    /// Trees inside the selected period, oldest first.
+    let periodTrees: [Tree]
     let totalMinutes: Int
     let previousMinutes: Int?
     let grown: Int
@@ -160,6 +162,7 @@ struct FocusStats {
         return FocusStats(
             period: period,
             buckets: buckets,
+            periodTrees: inPeriod,
             totalMinutes: grownMinutes + witheredMinutes,
             previousMinutes: previous,
             grown: grownTrees.count,
