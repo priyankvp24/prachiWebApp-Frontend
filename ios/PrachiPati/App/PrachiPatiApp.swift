@@ -27,7 +27,7 @@ struct PrachiPatiApp: App {
     }
 }
 
-enum AppTab: Hashable { case home, garden, gallery, more }
+enum AppTab: Hashable { case home, garden, stats, gallery, more }
 
 struct RootView: View {
     @Environment(GardenModel.self) private var garden
@@ -42,6 +42,9 @@ struct RootView: View {
             GardenView()
                 .tabItem { Label("Garden", systemImage: "leaf") }
                 .tag(AppTab.garden)
+            StatsView()
+                .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
+                .tag(AppTab.stats)
             GalleryView()
                 .tabItem { Label("Gallery", systemImage: "photo.on.rectangle") }
                 .tag(AppTab.gallery)

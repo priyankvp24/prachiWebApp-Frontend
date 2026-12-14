@@ -1,7 +1,7 @@
 # Prachi Pati — iPhone app
 
 A native SwiftUI version of the website: **Home**, the Forest-style **Garden**
-focus timer, the iCloud **Gallery**, and **More** (To-Do, Schedule, Links, and
+focus timer, in-depth focus **Stats**, the iCloud **Gallery**, and **More** (To-Do, Schedule, Links, and
 forest import/export). It uses the same Render backend as the site.
 
 Requirements: a Mac with **Xcode 16 or newer** and an iPhone on **iOS 17 or newer**.
@@ -46,6 +46,11 @@ Repeat steps 3–6 for the second iPhone.
   the tree is planted.
 - When the time is up you get a notification, the oak is planted, and the
   backend's "tree planted" notification fires, the same as on the website.
+- The **Stats** tab turns those trees into focus statistics: total focus time
+  vs the previous period, completion rate, streaks, average and longest
+  sessions, focus by time of day and weekday, session lengths, a 12-week
+  completion trend, an 18-week consistency calendar, and all-time records.
+  Every chart has a **Data** button that shows the numbers as a table.
 - Trees are saved on the phone. To bring over trees grown on the website, use
   **More → Import from website**.
 
@@ -61,6 +66,7 @@ ios/
     App/        App entry point and tab bar
     Garden/     Focus dial, tree art, forest + daily views, session model
     Home/       Portrait, emoji strip, rotating photo grid
+    Stats/      Focus statistics: calculations (FocusStats) and charts (StatsView)
     Gallery/    iCloud shared album: connect, refresh, browse
     More/       To-Do / Schedule / Links placeholders, forest import/export
     Shared/     Theme, API client, full-screen photo viewer
