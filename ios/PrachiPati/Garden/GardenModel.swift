@@ -10,12 +10,24 @@ struct Tree: Codable, Identifiable, Hashable {
     var id: Int64
     var minutes: Int
     var dead: Bool?
+    // Board-prep tags (absent on trees grown on the website or untagged sessions)
+    var subjectID: String?
+    var subject: String?
+    var exam: String?
+    var activity: String?
+    var species: String?
 
     var isDead: Bool { dead ?? false }
+    var treeSpecies: TreeSpecies { species.flatMap(TreeSpecies.init(rawValue:)) ?? .oak }
     var date: Date { Date(timeIntervalSince1970: Double(id) / 1000) }
+    var studyActivity: StudyActivity? { activity.flatMap(StudyActivity.init(rawValue:)) }
 
-    static func now(minutes: Int, dead: Bool = false) -> Tree {
-        Tree(id: Int64(Date().timeIntervalSince1970 * 1000), minutes: minutes, dead: dead ? true : nil)
+    static func now(minutes: Int, dead: Bool = false, tag: StudyTag? = nil, activity: StudyActivity? = nil) -> Tree {
+        Tree(
+            id: Int64(Date().timeIntervalSince1970 * 1000), minutes: minutes, dead: dead ? true : nil,
+            subjectID: tag?.subjectID, subject: tag?.subject, exam: tag?.exam, activity: activity?.rawValue,
+            species: tag?.species
+        )
     }
 }
 
@@ -72,6 +84,16 @@ final class GardenModel {
     var quoteIndex = 0
     var confirmGiveUp = false
 
+    /// What she's studying this session (NBEO subject + kind of study).
+    var studyTag: StudyTag? {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(studyTag), forKey: Keys.studyTag) }
+    }
+    var activity: StudyActivity? {
+        didSet { UserDefaults.standard.set(activity?.rawValue, forKey: Keys.activity) }
+    }
+    /// The kind of tree this session grows (each subject has its own).
+    var currentSpecies: TreeSpecies { studyTag?.species.flatMap(TreeSpecies.init(rawValue:)) ?? .oak }
+
     /// Session bookkeeping (wall-clock based so it survives backgrounding).
     private(set) var endAt: Date?
     private(set) var totalSeconds: Int = 0
@@ -89,6 +111,8 @@ final class GardenModel {
         static let forest = "garden_forest"
         static let lastMinutes = "garden_last_minutes"
         static let session = "garden_active_session"
+        static let studyTag = "garden_study_tag"
+        static let activity = "garden_study_activity"
     }
 
     private struct ActiveSession: Codable { var endAt: Date; var totalSeconds: Int }
@@ -97,6 +121,10 @@ final class GardenModel {
         let saved = UserDefaults.standard.integer(forKey: Keys.lastMinutes)
         selectedMinutes = (Self.minMinutes...Self.maxMinutes).contains(saved) ? saved : 25
         forest = Self.loadForest()
+        if let data = UserDefaults.standard.data(forKey: Keys.studyTag) {
+            studyTag = try? JSONDecoder().decode(StudyTag.self, from: data)
+        }
+        activity = UserDefaults.standard.string(forKey: Keys.activity).flatMap(StudyActivity.init(rawValue:))
         restoreSession()
         _ = LockObserver.shared
     }
@@ -194,8 +222,8 @@ final class GardenModel {
     private func complete() {
         let minutes = sessionMinutes
         let ordinal = forest.filter { !$0.isDead && $0.date >= NYC.startOfToday() }.count + 1
-        append(Tree.now(minutes: minutes))
-        API.notify("tree-planted", minutes: minutes, ordinal: ordinal)
+        append(Tree.now(minutes: minutes, tag: studyTag, activity: activity))
+        API.notify("tree-planted", minutes: minutes, ordinal: ordinal, subject: studyTag?.subject)
         finishSession(as: .complete)
         Haptics.success()
     }
@@ -204,8 +232,8 @@ final class GardenModel {
         diedAfter = max(0, elapsed)
         let minutes = Int((Double(diedAfter) / 60).rounded())
         let ordinal = forest.filter { $0.isDead && $0.date >= NYC.startOfToday() }.count + 1
-        append(Tree.now(minutes: minutes, dead: true))
-        API.notify("tree-died", minutes: minutes, ordinal: ordinal)
+        append(Tree.now(minutes: minutes, dead: true, tag: studyTag, activity: activity))
+        API.notify("tree-died", minutes: minutes, ordinal: ordinal, subject: studyTag?.subject)
         Notifications.cancelGrown()
         finishSession(as: .dead)
         Haptics.error()
@@ -323,6 +351,13 @@ final class GardenModel {
         forest = (forest + fresh).sorted { $0.id < $1.id }
         Self.saveForest(forest)
         return fresh.count
+    }
+
+    /// Deletes every tree on this phone. The study plan is kept.
+    func clearAllTrees() {
+        forest = []
+        Self.saveForest(forest)
+        if phase != .growing { reset() }
     }
 
     func exportForestJSON() -> String {

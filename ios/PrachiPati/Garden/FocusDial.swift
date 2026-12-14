@@ -70,7 +70,7 @@ struct FocusDial: View {
                 TreeGlyph(kind: .sprout)
                     .scaleEffect(1.1, anchor: TreeGlyph.baseAnchor)
                     .opacity(showSprout ? 1 : 0)
-                TreeGlyph(kind: .oak(minutes: displayedMinutes, sizeMinutes: 60))
+                TreeGlyph(kind: .tree(model.currentSpecies, minutes: displayedMinutes, sizeMinutes: 60))
                     .opacity(showSprout || dead ? 0 : 1)
                 TreeGlyph(kind: .dead(seed: 7))
                     .scaleEffect(0.82, anchor: TreeGlyph.baseAnchor)

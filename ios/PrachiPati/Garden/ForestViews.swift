@@ -76,7 +76,7 @@ struct IsometricForestView: View {
                     if item.tree.isDead {
                         TreeArt.drawDead(ctx, at: item.point, seed: item.tree.id)
                     } else {
-                        TreeArt.drawOak(ctx, at: item.point, minutes: item.tree.minutes)
+                        TreeArt.drawTree(ctx, at: item.point, species: item.tree.treeSpecies, minutes: item.tree.minutes)
                     }
                 }
             }
@@ -267,9 +267,15 @@ struct TreeDetailSheet: View {
         VStack(spacing: 18) {
             TreeThumb(tree: tree, height: 92)
                 .padding(.top, 28)
-            Text(tree.isDead ? "Withered tree" : "Oak")
+            Text(tree.isDead ? "Withered tree" : tree.treeSpecies.name)
                 .font(.display(24, weight: .regular))
                 .foregroundStyle(.white)
+            if let subject = tree.subject {
+                Text([subject, tree.studyActivity?.label].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+            }
             HStack(alignment: .top, spacing: 28) {
                 detail(tree.isDead ? "Died" : "Planted", dateText)
                 detail(tree.isDead ? "Studied for" : "Session", durationText)
@@ -278,7 +284,7 @@ struct TreeDetailSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        .presentationDetents([.height(300)])
+        .presentationDetents([.height(tree.subject == nil ? 300 : 330)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(hex: 0x0E3027))
     }

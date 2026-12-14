@@ -3,6 +3,8 @@ import SwiftUI
 struct MoreView: View {
     @Environment(GardenModel.self) private var garden
     @State private var showImport = false
+    @State private var confirmClear = false
+    @State private var confirmClearAgain = false
 
     var body: some View {
         NavigationStack {
@@ -16,6 +18,10 @@ struct MoreView: View {
                     .padding(.bottom, 28)
 
                     section("Pages", index: 2) {
+                        NavigationLink { StudyPlanView(showsDone: false) } label: {
+                            row("Study plan", "graduationcap", "NBEO subjects, goals and test date")
+                        }
+                        divider
                         NavigationLink { PlaceholderScreen.todo } label: {
                             row("To-Do", "checkmark.square", "Today’s intentions")
                         }
@@ -37,6 +43,11 @@ struct MoreView: View {
                         ShareLink(item: garden.exportForestJSON(), preview: SharePreview("Forest backup")) {
                             row("Export forest", "square.and.arrow.up", "\(garden.forest.count) trees as JSON")
                         }
+                        divider
+                        Button { confirmClear = true } label: {
+                            row("Clear all data", "trash", "Delete every tree and stat on this phone")
+                        }
+                        .disabled(garden.forest.isEmpty)
                     }
                     .padding(.top, 22)
                 }
@@ -48,6 +59,20 @@ struct MoreView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showImport) { ImportForestSheet() }
+        .confirmationDialog("Delete all \(garden.forest.count) trees?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Delete all trees and stats", role: .destructive) { confirmClearAgain = true }
+        } message: {
+            Text("Every tree, and all the stats made from them, will be removed from this phone. Export the forest first if you might want it back. Your study plan is kept.")
+        }
+        .alert("This can’t be undone", isPresented: $confirmClearAgain) {
+            Button("Delete everything", role: .destructive) {
+                garden.clearAllTrees()
+                Haptics.warning()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Are you sure you want to delete all trees?")
+        }
     }
 
     private var divider: some View {

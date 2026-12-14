@@ -27,6 +27,7 @@ enum StatsColors {
 /// from her own numbers, then shows the picture behind it.
 struct StatsView: View {
     @Environment(GardenModel.self) private var garden
+    @Environment(StudyPlan.self) private var plan
     @State private var period: StatsPeriod = .week
 
     var body: some View {
@@ -46,33 +47,36 @@ struct StatsView: View {
                         Chapter(number: 2, eyebrow: "Your forest", title: Story.forest(stats), glow: StatsColors.glowGreen) {
                             ForestPanel(trees: stats.periodTrees)
                         }
-                        Chapter(number: 3, eyebrow: "In numbers", title: Story.numbers(stats), glow: StatsColors.glowAmber) {
+                        Chapter(number: 3, eyebrow: "Board prep", title: BoardPrep.title(stats.periodTrees, plan), glow: StatsColors.glowViolet) {
+                            BoardPrepCard(trees: stats.periodTrees)
+                        }
+                        Chapter(number: 4, eyebrow: "In numbers", title: Story.numbers(stats), glow: StatsColors.glowAmber) {
                             KPIGrid(stats: stats)
                         }
-                        Chapter(number: 4, eyebrow: "Momentum", title: Story.momentum(stats), glow: StatsColors.glowGreen) {
+                        Chapter(number: 5, eyebrow: "Momentum", title: Story.momentum(stats), glow: StatsColors.glowGreen) {
                             OverTimeCard(stats: stats)
                         }
-                        Chapter(number: 5, eyebrow: "Rhythm of the day", title: Story.rhythm(stats), glow: StatsColors.glowAmber) {
+                        Chapter(number: 6, eyebrow: "Rhythm of the day", title: Story.rhythm(stats), glow: StatsColors.glowAmber) {
                             RadialClockCard(stats: stats)
                         }
                     }
                     Group {
-                        Chapter(number: 6, eyebrow: "Your week", title: Story.week(stats), glow: StatsColors.glowViolet) {
+                        Chapter(number: 7, eyebrow: "Your week", title: Story.week(stats), glow: StatsColors.glowViolet) {
                             WeekdayCard(stats: stats)
                         }
-                        Chapter(number: 7, eyebrow: "Staying power", title: Story.stamina(stats), glow: StatsColors.glowGreen) {
+                        Chapter(number: 8, eyebrow: "Staying power", title: Story.stamina(stats), glow: StatsColors.glowGreen) {
                             VStack(spacing: 14) {
                                 LengthsCard(stats: stats)
                                 CompletionCard(stats: stats)
                             }
                         }
-                        Chapter(number: 8, eyebrow: "Consistency", title: Story.consistency(stats), glow: StatsColors.glowRose) {
+                        Chapter(number: 9, eyebrow: "Consistency", title: Story.consistency(stats), glow: StatsColors.glowRose) {
                             VStack(spacing: 14) {
                                 StreakBanner(current: stats.currentStreak, best: stats.bestStreak)
                                 HeatmapCard(stats: stats)
                             }
                         }
-                        Chapter(number: 9, eyebrow: "Milestones", title: "The moments worth remembering.", glow: StatsColors.glowAmber) {
+                        Chapter(number: 10, eyebrow: "Milestones", title: "The moments worth remembering.", glow: StatsColors.glowAmber) {
                             MilestoneTimeline(records: stats.records, bestStreak: stats.bestStreak)
                         }
                         Closing()
@@ -297,7 +301,7 @@ private struct HeroDial: View {
                 MiniScene()
                     .frame(width: 196, height: 196)
 
-                TreeGlyph(kind: .oak(minutes: stats.averageSession ?? 25, sizeMinutes: 60))
+                TreeGlyph(kind: .tree(.oak, minutes: stats.averageSession ?? 25, sizeMinutes: 60))
                     .scaleEffect(shown ? treeScale : 0.25, anchor: TreeGlyph.baseAnchor)
                     .position(x: 131, y: 131 + 52 - TreeGlyph.base.y + TreeGlyph.size.height / 2)
                     .opacity(stats.grown > 0 ? 1 : 0)
@@ -1228,6 +1232,134 @@ private struct Closing: View {
         }
         .scrollTransition { view, phase in
             view.opacity(phase.isIdentity ? 1 : 0.2)
+        }
+    }
+}
+
+// MARK: - 03 Board prep
+
+private enum BoardPrep {
+    struct Row: Identifiable {
+        let id: String
+        let name: String
+        let species: TreeSpecies
+        let minutes: Int
+        let sessions: Int
+    }
+
+    static func subjects(_ trees: [Tree], _ plan: StudyPlan) -> [Row] {
+        var minutes: [String: Int] = [:], sessions: [String: Int] = [:], names: [String: String] = [:]
+        var species: [String: TreeSpecies] = [:]
+        for t in trees {
+            guard let id = t.subjectID else { continue }
+            minutes[id, default: 0] += t.minutes
+            sessions[id, default: 0] += 1
+            names[id] = plan.name(for: t) ?? t.subject ?? "Subject"
+            species[id] = plan.subjects.first(where: { $0.id == id })?.species ?? t.treeSpecies
+        }
+        return minutes.map { Row(id: $0.key, name: names[$0.key] ?? "Subject", species: species[$0.key] ?? .oak,
+                                 minutes: $0.value, sessions: sessions[$0.key] ?? 0) }
+            .sorted { $0.minutes > $1.minutes }
+    }
+
+    static func activities(_ trees: [Tree]) -> [(activity: StudyActivity, minutes: Int)] {
+        StudyActivity.allCases.map { a in
+            (activity: a, minutes: trees.filter { $0.studyActivity == a }.reduce(0) { $0 + $1.minutes })
+        }
+        .filter { $0.minutes > 0 }
+        .sorted { $0.minutes > $1.minutes }
+    }
+
+    static func title(_ trees: [Tree], _ plan: StudyPlan) -> String {
+        guard let top = subjects(trees, plan).first else {
+            return "Pick a subject before planting, and your NBEO prep maps itself here."
+        }
+        return "Most of your study went to \(top.name)."
+    }
+}
+
+private struct BoardPrepCard: View {
+    @Environment(StudyPlan.self) private var plan
+    let trees: [Tree]
+    @State private var grown = false
+
+    var body: some View {
+        let rows = BoardPrep.subjects(trees, plan)
+        let activities = BoardPrep.activities(trees)
+        let untagged = trees.filter { $0.subjectID == nil }.reduce(0) { $0 + $1.minutes }
+        let maxMinutes = max(rows.first?.minutes ?? 1, 1)
+        let maxActivity = max(activities.first?.minutes ?? 1, 1)
+
+        ChartCard(
+            title: "NBEO \(plan.exam.title)",
+            subtitle: plan.daysToExam.map { $0 >= 0 ? "\($0) day\($0 == 1 ? "" : "s") to go · minutes by subject" : "Minutes by subject" }
+                ?? "Minutes by subject",
+            rows: rows.map { DataRow(label: $0.name, value: "\(formatMinutes($0.minutes)) · \($0.sessions) session\($0.sessions == 1 ? "" : "s")") }
+                + activities.map { DataRow(label: $0.activity.label, value: formatMinutes($0.minutes)) }
+                + (untagged > 0 ? [DataRow(label: "No subject", value: formatMinutes(untagged))] : [])
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                if rows.isEmpty {
+                    Text("Tap “What are you studying?” above the Garden dial to tag a session. Each subject grows its own kind of tree.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.ink2)
+                } else {
+                    // Ranked bars, one hue; the tree beside each name is that subject's tree.
+                    VStack(spacing: 10) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                            HStack(spacing: 10) {
+                                SpeciesThumb(species: r.species, size: 30)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack {
+                                        Text(r.name).font(.system(size: 14)).foregroundStyle(Theme.ink).lineLimit(1)
+                                        Spacer()
+                                        Text(formatMinutes(r.minutes)).font(.system(size: 13, weight: .medium))
+                                            .monospacedDigit().foregroundStyle(Theme.ink2)
+                                    }
+                                    GeometryReader { geo in
+                                        Capsule()
+                                            .fill(i == 0 ? StatsColors.grown : StatsColors.grown.opacity(0.55))
+                                            .frame(width: max(6, geo.size.width * CGFloat(r.minutes) / CGFloat(maxMinutes) * (grown ? 1 : 0.02)))
+                                            .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9).delay(Double(i) * 0.05), value: grown)
+                                    }
+                                    .frame(height: 8)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+
+                if !activities.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("How you studied").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink3)
+                        ForEach(activities, id: \.activity) { a in
+                            HStack(spacing: 10) {
+                                Image(systemName: a.activity.icon).font(.system(size: 12)).foregroundStyle(Theme.rose)
+                                    .frame(width: 18)
+                                Text(a.activity.label).font(.system(size: 13)).foregroundStyle(Theme.ink2)
+                                    .frame(width: 128, alignment: .leading)
+                                GeometryReader { geo in
+                                    Capsule().fill(StatsColors.withered.opacity(0.85))
+                                        .frame(width: max(6, geo.size.width * CGFloat(a.minutes) / CGFloat(maxActivity) * (grown ? 1 : 0.02)))
+                                        .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.9), value: grown)
+                                }
+                                .frame(height: 8)
+                                Text(formatMinutes(a.minutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.ink2)
+                                    .frame(width: 58, alignment: .trailing)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+
+                if untagged > 0 {
+                    Text("\(formatMinutes(untagged)) of focus wasn’t tagged with a subject.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.ink3)
+                }
+            }
+            .onAppear { grown = true }
         }
     }
 }

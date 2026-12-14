@@ -4,6 +4,7 @@ import UIKit
 @main
 struct PrachiPatiApp: App {
     @State private var garden = GardenModel()
+    @State private var plan = StudyPlan()
 
     init() {
         // Keep photos around so the grids don't re-download them.
@@ -21,6 +22,7 @@ struct PrachiPatiApp: App {
         WindowGroup {
             RootView()
                 .environment(garden)
+                .environment(plan)
                 .preferredColorScheme(.dark)
                 .tint(Theme.rose)
         }

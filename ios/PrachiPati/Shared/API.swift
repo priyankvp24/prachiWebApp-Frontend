@@ -50,9 +50,12 @@ enum API {
     }
 
     /// Fire-and-forget push to the backend's notify endpoints (tree planted / died).
-    static func notify(_ event: String, minutes: Int, ordinal: Int) {
+    static func notify(_ event: String, minutes: Int, ordinal: Int, subject: String? = nil) {
+        var body: [String: Any] = ["minutes": minutes, "ordinal": ordinal]
+        if let subject { body["subject"] = subject }
+        let payload = body
         Task.detached {
-            _ = try? await post("/api/notify/\(event)", json: ["minutes": minutes, "ordinal": ordinal])
+            _ = try? await post("/api/notify/\(event)", json: payload)
         }
     }
 }

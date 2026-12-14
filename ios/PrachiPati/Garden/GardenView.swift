@@ -52,9 +52,14 @@ struct GardenView: View {
         case .setup:
             Header(eyebrow: "Focus", title: "Plant a tree", sub: "Turn the ring to choose your time", quote: false)
         case .growing:
-            Header(eyebrow: "Growing", title: GardenModel.quotes[model.quoteIndex], sub: nil, quote: true)
+            Header(eyebrow: model.studyTag.map { "Growing · \($0.subject)" } ?? "Growing",
+                   title: GardenModel.quotes[model.quoteIndex], sub: nil, quote: true)
         case .complete:
-            Header(eyebrow: "Well done", title: "Your oak is planted", sub: "\(model.sessionMinutes) minutes of quiet focus", quote: false)
+            Header(eyebrow: "Well done",
+                   title: "Your \(model.currentSpecies.name.lowercased()) is planted",
+                   sub: model.studyTag.map { "\(model.sessionMinutes) minutes of \($0.subject)" }
+                        ?? "\(model.sessionMinutes) minutes of quiet focus",
+                   quote: false)
         case .dead:
             Header(eyebrow: "Session ended", title: "Your tree withered", sub: "It’s okay — every forest has a few. Try again.", quote: false)
         }
@@ -63,6 +68,12 @@ struct GardenView: View {
     private func focusStage(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             Spacer(minLength: 12)
+
+            if model.phase == .setup {
+                ExamCountdownPill()
+                    .padding(.bottom, 14)
+                    .transition(.opacity)
+            }
 
             VStack(spacing: 8) {
                 Eyebrow(text: header.eyebrow, color: .white.opacity(0.62))
@@ -85,8 +96,14 @@ struct GardenView: View {
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
             .animation(.easeOut(duration: 0.7), value: header)
 
+            if model.phase == .setup {
+                StudyChip()
+                    .padding(.top, 16)
+                    .transition(.opacity)
+            }
+
             FocusDial(side: min(330, width * 0.84))
-                .padding(.top, 26)
+                .padding(.top, model.phase == .setup ? 14 : 26)
                 .padding(.bottom, 8)
 
             clock
