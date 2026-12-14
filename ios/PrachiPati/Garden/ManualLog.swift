@@ -24,6 +24,20 @@ struct ManualLogSheet: View {
     private var subject: StudySubject? { plan.subjects.first { $0.id == subjectID } }
     private var allowedDisciplines: [NBEODiscipline] { subject?.nbeo?.disciplines ?? [] }
 
+    /// The discipline that actually applies to the chosen area: the only one if the
+    /// area has a single discipline, her pick if it belongs to this area, else none.
+    /// Derived on every render, so switching areas quickly can't leave a stale value.
+    private var effectiveDiscipline: NBEODiscipline? {
+        let allowed = allowedDisciplines
+        if allowed.count == 1 { return allowed[0] }
+        guard let d = discipline, allowed.contains(d) else { return nil }
+        return d
+    }
+
+    private var disciplineSelection: Binding<NBEODiscipline?> {
+        Binding(get: { effectiveDiscipline }, set: { discipline = $0 })
+    }
+
     private var problem: String? {
         if duration < 1 { return "Add how long you studied." }
         if end > Date().addingTimeInterval(60) { return "That session ends in the future. Pick an earlier start." }
@@ -63,7 +77,7 @@ struct ManualLogSheet: View {
                     .pickerStyle(.navigationLink)
 
                     if allowedDisciplines.count > 1 {
-                        Picker("Discipline", selection: $discipline) {
+                        Picker("Discipline", selection: disciplineSelection) {
                             Text("Not set").tag(NBEODiscipline?.none)
                             ForEach(allowedDisciplines) { d in
                                 Text(d.short).tag(Optional(d))
@@ -107,13 +121,6 @@ struct ManualLogSheet: View {
                 discipline = garden.discipline
                 activity = garden.activity
             }
-            .onChange(of: subjectID) { _, _ in
-                if allowedDisciplines.count == 1 {
-                    discipline = allowedDisciplines[0]
-                } else if let d = discipline, !allowedDisciplines.contains(d) {
-                    discipline = nil
-                }
-            }
         }
         .presentationDragIndicator(.visible)
     }
@@ -123,7 +130,7 @@ struct ManualLogSheet: View {
             end: end, minutes: duration,
             tag: subject.map { plan.tag(for: $0) },
             activity: activity,
-            discipline: allowedDisciplines.count == 1 ? allowedDisciplines[0] : discipline,
+            discipline: effectiveDiscipline,
             withered: withered
         )
         dismiss()
