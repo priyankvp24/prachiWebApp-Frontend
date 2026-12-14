@@ -247,7 +247,10 @@ private struct DayTimeline: View {
 // MARK: - Tree detail
 
 struct TreeDetailSheet: View {
+    @Environment(GardenModel.self) private var garden
+    @Environment(\.dismiss) private var dismiss
     let tree: Tree
+    @State private var confirmDelete = false
 
     private var dateText: String {
         let f = DateFormatter()
@@ -280,11 +283,27 @@ struct TreeDetailSheet: View {
                 detail(tree.isDead ? "Died" : "Planted", dateText)
                 detail(tree.isDead ? "Studied for" : "Session", durationText)
             }
+            if tree.isManual {
+                HStack(spacing: 16) {
+                    Label("Logged manually", systemImage: "square.and.pencil")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Button("Delete", role: .destructive) { confirmDelete = true }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(hex: 0xFFB4B4))
+                }
+            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        .presentationDetents([.height(tree.subject == nil ? 300 : 330)])
+        .presentationDetents([.height((tree.subject == nil ? 300 : 330) + (tree.isManual ? 36 : 0))])
+        .confirmationDialog("Delete this logged session?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete session", role: .destructive) {
+                garden.deleteTree(tree.id)
+                dismiss()
+            }
+        }
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(hex: 0x0E3027))
     }

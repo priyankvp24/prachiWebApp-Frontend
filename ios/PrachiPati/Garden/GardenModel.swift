@@ -17,10 +17,13 @@ struct Tree: Codable, Identifiable, Hashable {
     var activity: String?
     var species: String?
     var discipline: String?
+    /// True when she logged the session by hand instead of timing it.
+    var manual: Bool?
 
     var isDead: Bool { dead ?? false }
     var treeSpecies: TreeSpecies { species.flatMap(TreeSpecies.init(rawValue:)) ?? .oak }
     var nbeoDiscipline: NBEODiscipline? { discipline.flatMap(NBEODiscipline.init(rawValue:)) }
+    var isManual: Bool { manual ?? false }
     var date: Date { Date(timeIntervalSince1970: Double(id) / 1000) }
     var studyActivity: StudyActivity? { activity.flatMap(StudyActivity.init(rawValue:)) }
 
@@ -360,6 +363,28 @@ final class GardenModel {
         forest = (forest + fresh).sorted { $0.id < $1.id }
         Self.saveForest(forest)
         return fresh.count
+    }
+
+    /// Adds a session she studied without the timer. `end` is when it finished.
+    /// Manual sessions don't send the backend's planted/died notifications.
+    func logSession(end: Date, minutes: Int, tag: StudyTag?, activity: StudyActivity?,
+                    discipline: NBEODiscipline?, withered: Bool = false) {
+        var id = Int64(end.timeIntervalSince1970 * 1000)
+        let used = Set(forest.map(\.id))
+        while used.contains(id) { id += 1 }
+        let tree = Tree(
+            id: id, minutes: max(1, minutes), dead: withered ? true : nil,
+            subjectID: tag?.subjectID, subject: tag?.subject, exam: tag?.exam, activity: activity?.rawValue,
+            species: tag?.species, discipline: tag == nil ? nil : discipline?.rawValue, manual: true
+        )
+        forest = (forest + [tree]).sorted { $0.id < $1.id }
+        Self.saveForest(forest)
+        Haptics.success()
+    }
+
+    func deleteTree(_ id: Int64) {
+        forest.removeAll { $0.id == id }
+        Self.saveForest(forest)
     }
 
     /// Deletes every tree on this phone. The study plan is kept.

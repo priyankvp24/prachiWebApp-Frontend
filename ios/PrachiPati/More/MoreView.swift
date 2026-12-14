@@ -3,6 +3,7 @@ import SwiftUI
 struct MoreView: View {
     @Environment(GardenModel.self) private var garden
     @State private var showImport = false
+    @State private var logging = false
     @State private var confirmClear = false
     @State private var confirmClearAgain = false
 
@@ -36,6 +37,10 @@ struct MoreView: View {
                     }
 
                     section("Garden data", index: 3) {
+                        Button { logging = true } label: {
+                            row("Log a past session", "square.and.pencil", "Studied without the timer? Add it here")
+                        }
+                        divider
                         Button { showImport = true } label: {
                             row("Import from website", "square.and.arrow.down", "Bring over trees grown on the site")
                         }
@@ -59,6 +64,7 @@ struct MoreView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showImport) { ImportForestSheet() }
+        .sheet(isPresented: $logging) { ManualLogSheet() }
         .confirmationDialog("Delete all \(garden.forest.count) trees?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Delete all trees and stats", role: .destructive) { confirmClearAgain = true }
         } message: {

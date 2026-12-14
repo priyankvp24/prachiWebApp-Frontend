@@ -51,6 +51,11 @@ Repeat steps 3–6 for the second iPhone.
   sessions, focus by time of day and weekday, session lengths, a 12-week
   completion trend, an 18-week consistency calendar, and all-time records.
   Every chart has a **Data** button that shows the numbers as a table.
+- **Manual entries:** tap the clock to type exact minutes, or use **Log a past
+  session** (Garden, or More) to add time studied without the timer, with its
+  date, start, length, area, discipline and kind of study. Logged trees are
+  marked as manual, can be deleted from their detail sheet, and don't send
+  the backend notifications.
 - Trees are saved on the phone. To bring over trees grown on the website, use
   **More → Import from website**.
 

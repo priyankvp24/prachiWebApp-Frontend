@@ -5,6 +5,9 @@ struct GardenView: View {
     @State private var filter: TimeFilter = .all
     @State private var showDaily = false
     @State private var selectedTree: Tree?
+    @State private var typingMinutes = false
+    @State private var typedMinutes = ""
+    @State private var logging = false
 
     private var focusing: Bool { model.phase == .growing }
 
@@ -35,6 +38,17 @@ struct GardenView: View {
         .toolbar(focusing ? .hidden : .visible, for: .tabBar)
         .animation(Theme.easeOut, value: model.phase)
         .sheet(item: $selectedTree) { TreeDetailSheet(tree: $0) }
+        .sheet(isPresented: $logging) { ManualLogSheet() }
+        .alert("Focus time", isPresented: $typingMinutes) {
+            TextField("Minutes", text: $typedMinutes)
+                .keyboardType(.numberPad)
+            Button("Set") {
+                if let m = Int(typedMinutes.filter(\.isNumber)) { model.setMinutes(m) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Type \(GardenModel.minMinutes)–\(GardenModel.maxMinutes) minutes.")
+        }
         .persistentSystemOverlays(focusing ? .hidden : .automatic)
     }
 
@@ -109,6 +123,13 @@ struct GardenView: View {
             clock
                 .padding(.top, 6)
                 .padding(.bottom, 22)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard model.phase == .setup else { return }
+                    typedMinutes = "\(model.selectedMinutes)"
+                    typingMinutes = true
+                }
+                .accessibilityHint(model.phase == .setup ? "Double-tap to type the minutes" : "")
 
             actions
                 .frame(minHeight: 64, alignment: .top)
@@ -136,8 +157,18 @@ struct GardenView: View {
     private var actions: some View {
         switch model.phase {
         case .setup:
-            Button("Plant") { model.start() }
-                .buttonStyle(PlantButtonStyle())
+            VStack(spacing: 14) {
+                Button("Plant") { model.start() }
+                    .buttonStyle(PlantButtonStyle())
+                Button {
+                    logging = true
+                } label: {
+                    Label("Log a past session", systemImage: "square.and.pencil")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+            }
         case .growing:
             Button(model.confirmGiveUp ? "Tap again to give up" : "Give up") { model.giveUpTapped() }
                 .buttonStyle(GiveUpButtonStyle(confirming: model.confirmGiveUp))
